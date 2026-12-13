@@ -3,3 +3,7 @@
 
 > Conventions
 Coding Case and Filenaming: snake_case
+
+Pre-requiresites
+1. Termux
+2. RawBT

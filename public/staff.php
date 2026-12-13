@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db_conn.php';
@@ -16,7 +17,7 @@ const ROLES = ['admin', 'cashier'];
 /** Returns an error message, or null when the password is acceptable. */
 function password_problem(string $pw): ?string
 {
-        if (preg_match('/^\d{4}$/', $pw) !== 1) {
+    if (preg_match('/^\d{4}$/', $pw) !== 1) {
         return 'PIN must be exactly 4 digits.';
     }
     return null;
@@ -62,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new \InvalidArgumentException($problem);
             }
             $admin->manageStaff('', $fullName, $role, $newPassword, $targetId, isset($_POST['is_active']));
-                       $result['message'] = 'Account updated.' . ($newPassword !== null ? ' PIN was reset.' : '');
+            $result['message'] = 'Account updated.' . ($newPassword !== null ? ' PIN was reset.' : '');
         } else {
             throw new \InvalidArgumentException('Unknown action.');
         }
@@ -79,8 +80,10 @@ $message = $flash['message'] ?? null;
 $error = $flash['error'] ?? null;
 
 $staff = [];
+$pendingIds = [];
 try {
     $staff = $admin->listStaff();
+    $pendingIds = $admin->pendingStaffIds();
 } catch (\Throwable $ex) {
     $error = $error ?? friendly_error($ex);
 }
@@ -125,7 +128,7 @@ require __DIR__ . '/partials/header.php';
                             <option value="admin">Admin</option>
                         </select>
                     </label>
-                                        <label class="form-label d-block">PIN
+                    <label class="form-label d-block">PIN
                         <input class="form-control" type="password" name="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="new-password">
                         <span class="form-text">Exactly 4 digits.</span>
                     </label>
@@ -139,7 +142,13 @@ require __DIR__ . '/partials/header.php';
                 <h3>All Accounts</h3>
                 <table class="table mb-0">
                     <thead>
-                        <tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th style="min-width:230px"></th></tr>
+                        <tr>
+                            <th>Name</th>
+                            <th>Username</th>
+                            <th>Role</th>
+                            <th>Status</th>
+                            <th style="min-width:230px"></th>
+                        </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($staff as $row): ?>
@@ -147,15 +156,16 @@ require __DIR__ . '/partials/header.php';
                             $uid = (int) $row['user_id'];
                             $isMe = $uid === $meId;
                             $isActive = $truthy($row['is_active']);
+                            $isPending = !$isActive && in_array($uid, $pendingIds, true);
                             ?>
                             <tr>
                                 <td><?= e((string) $row['full_name']) ?><?= $isMe ? ' <span class="text-muted">(you)</span>' : '' ?></td>
                                 <td><?= e((string) $row['username']) ?></td>
                                 <td><span class="chip <?= $row['role'] === 'admin' ? 'chip-brand' : 'chip-ready' ?>"><?= e(ucfirst((string) $row['role'])) ?></span></td>
-                                <td><span class="chip <?= $isActive ? 'chip-ok' : 'chip-bad' ?>"><?= $isActive ? 'Active' : 'Deactivated' ?></span></td>
+                                <td><span class="chip <?= $isActive ? 'chip-ok' : ($isPending ? 'chip-brand' : 'chip-bad') ?>"><?= $isActive ? 'Active' : ($isPending ? 'Pending approval' : 'Deactivated') ?></span></td>
                                 <td>
                                     <details class="staff-edit">
-                                        <summary><i class="fa-solid fa-pen-to-square me-1"></i>Edit</summary>
+                                        <summary><i class="fa-solid <?= $isPending ? 'fa-user-check' : 'fa-pen-to-square' ?> me-1"></i><?= $isPending ? 'Review &amp; approve' : 'Edit' ?></summary>
                                         <form method="post" autocomplete="off">
                                             <?= csrf_field() ?>
                                             <input type="hidden" name="action" value="update_user">
@@ -177,9 +187,8 @@ require __DIR__ . '/partials/header.php';
                                                 </label>
                                                 <label class="d-flex align-items-center gap-2 mb-2">
                                                     <input class="form-check-input mt-0" type="checkbox" name="is_active" value="1" <?= $isActive ? 'checked' : '' ?>>
-                                                    Account is active (can sign in)
-                                                </label>
-                                            <?php endif; ?>                                            <label class="form-label d-block">New PIN <span class="text-muted">(leave blank to keep)</span>
+                                                    <?= $isPending ? 'Approve account (tick to let them sign in)' : 'Account is active (can sign in)' ?> </label>
+                                            <?php endif; ?> <label class="form-label d-block">New PIN <span class="text-muted">(leave blank to keep)</span>
                                                 <input class="form-control" type="password" name="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password">
                                             </label>
                                             <button class="btn btn-primary btn-sm" type="submit">Save changes</button>

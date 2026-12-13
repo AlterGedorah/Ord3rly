@@ -12,3 +12,11 @@
 .staff-edit summary { cursor: pointer; color: var(--cp-brand); font-weight: 600; list-style: none; }
 .staff-edit summary::-webkit-details-marker { display: none; }
 .staff-edit[open] summary { margin-bottom: .75rem; }
+
+/* ---- PIN login ---- */
+.lock-logo { width: 52px; height: 52px; font-size: 1.4rem; }
+/* the bundled Bootstrap colors headings blue */
+.lock-card h1, .lock-card h2 { color: var(--cp-ink) !important; font-weight: 700 !important; }
+a.staff-tile { text-decoration: none; }
+.avatar-lg { width: 48px; height: 48px; }
+.avatar-xl { width: 56px; height: 56px; font-size: 1.25rem; }

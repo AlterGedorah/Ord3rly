@@ -30,7 +30,7 @@ if (preg_match('/^[A-Za-z0-9_.-]{3,30}$/', $username) !== 1) {
 }
 
 $unix = DIRECTORY_SEPARATOR === '/';
-echo 'Password (min 8 chars): ';
+echo 'PIN (4 digits): ';
 if ($unix) {
     shell_exec('stty -echo');
 }
@@ -39,8 +39,8 @@ if ($unix) {
     shell_exec('stty echo');
     echo "\n";
 }
-if (strlen($password) < 8 || strlen($password) > 72) {
-    fwrite(STDERR, "Password must be 8-72 characters.\n");
+if (preg_match('/^\d{4}$/', $password) !== 1) {
+    fwrite(STDERR, "PIN must be exactly 4 digits.\n");
     exit(1);
 }
 
@@ -58,5 +58,4 @@ if ($id === false) {
 } else {
     $pdo->prepare('UPDATE public.users SET password_hash = :h, full_name = :n, role = :r, is_active = true WHERE user_id = :id')
         ->execute([':h' => $hash, ':n' => $fullName, ':r' => $role, ':id' => $id]);
-    echo "Updated existing user \"$username\" (password reset, set to $role, re-activated).\n";
-}
+       echo "Updated existing user \"$username\" (PIN reset, set to $role, re-activated).\n";

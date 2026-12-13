@@ -15,46 +15,57 @@ if (auth_user() !== null) {
     exit;
 }
 
-const MAX_ATTEMPTS = 5;
-const LOCK_SECONDS = 60;
+const ROLE_LABELS = ['admin' => 'Admin', 'cashier' => 'Cashier'];
 
 $error = null;
-$username = '';
+$selected = null; // the staff member whose PIN pad is showing
+$staff = [];
 $next = safe_next($_GET['next'] ?? $_POST['next'] ?? null);
+$staffId = (int) ($_POST['user_id'] ?? $_GET['staff'] ?? 0);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    csrf_check();
-
-    $lockedUntil = (int) ($_SESSION['login_locked_until'] ?? 0);
-    if ($lockedUntil > time()) {
-        $error = 'Too many failed attempts. Try again in ' . ($lockedUntil - time()) . ' seconds.';
-    } else {
-        $username = trim((string) ($_POST['username'] ?? ''));
-        $password = (string) ($_POST['password'] ?? '');
-
-        try {
-            $user = new User($pdo);
-            if ($username !== '' && $password !== '' && $user->login($username, $password)) {
-                unset($_SESSION['login_fails'], $_SESSION['login_locked_until']);
-                auth_set($user->getUserId(), $username, $user->getFullName(), $user->getRole());
-                header('Location: ' . $next);
-                exit;
-            }
-
-            $fails = (int) ($_SESSION['login_fails'] ?? 0) + 1;
-            $_SESSION['login_fails'] = $fails;
-            if ($fails >= MAX_ATTEMPTS) {
-                $_SESSION['login_fails'] = 0;
-                $_SESSION['login_locked_until'] = time() + LOCK_SECONDS;
-                $error = 'Too many failed attempts. Try again in ' . LOCK_SECONDS . ' seconds.';
-            } else {
-                $error = 'Wrong username or password.';
-            }
-        } catch (\Throwable $e) {
-            $error = 'Sign-in is unavailable right now: ' . friendly_error($e);
+try {
+    $staff = $pdo->query('SELECT * FROM public.fn_list_login_staff()')->fetchAll();
+    foreach ($staff as $row) {
+        if ((int) $row['user_id'] === $staffId) {
+            $selected = $row;
         }
     }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_check();
+
+        if ($selected !== null) {
+            $lock = $pdo->prepare('SELECT public.fn_pin_lock_seconds(:id)');
+            $lock->execute([':id' => $staffId]);
+            $wait = (int) $lock->fetchColumn();
+
+            if ($wait > 0) {
+                $error = 'Too many wrong PINs. Try again in ' . $wait . ' seconds.';
+            } else {
+                $pin = (string) ($_POST['pin'] ?? '');
+                $user = new User($pdo);
+                $ok = preg_match('/^\d{4}$/', $pin) === 1 && $user->login($selected['username'], $pin);
+
+                $attempt = $pdo->prepare('SELECT public.fn_pin_attempt(:id, :ok)');
+                $attempt->bindValue(':id', $staffId, PDO::PARAM_INT);
+                $attempt->bindValue(':ok', $ok, PDO::PARAM_BOOL);
+                $attempt->execute();
+
+                if ($ok) {
+                    auth_set($user->getUserId(), $selected['username'], $user->getFullName(), $user->getRole());
+                    header('Location: ' . $next);
+                    exit;
+                }
+                $error = 'Wrong PIN. Try again.';
+            }
+        }
+    }
+} catch (\Throwable $e) {
+    $error = 'Sign-in is unavailable right now: ' . friendly_error($e);
 }
+
+$initial = static fn(string $name): string => mb_strtoupper(mb_substr($name, 0, 1));
+$nextQuery = '&next=' . urlencode($next);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -71,34 +82,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 
 <body>
-    <div class="lock">
-        <div class="lock-card" style="max-width:420px">
-            <div class="text-center mb-4">
-                <div class="rail-logo mx-auto mb-2"><i class="fa-solid fa-utensils"></i></div>
-                <h1 class="h4 mb-0">JAME ORD3RLY</h1>
-                <div class="text-muted small">PUP Sto. Tomas Canteen · Sign in</div>
-            </div>
+        <main class="lock">
+        <div class="lock-card">
+            <?php if ($selected === null): ?>
+                <div class="d-flex align-items-center gap-3 mb-4">
+                    <div class="rail-logo lock-logo"><i class="fa-solid fa-utensils"></i></div>
+                    <div>
+                        <h1 class="h3 mb-0">JAME ORD3RLY</h1>
+                        <div class="text-muted">PUP Sto. Tomas Canteen</div>
+                    </div>
+                </div>
 
-            <?php if ($error !== null): ?>
-                <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
+                <?php if ($error !== null): ?>
+                    <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
+                <?php endif; ?>
+
+                <h2 class="h6 mb-2">Who's working?</h2>
+                <div class="d-grid gap-2">
+                    <?php foreach ($staff as $row): ?>
+                        <a class="staff-tile" href="login.php?staff=<?= (int) $row['user_id'] ?><?= e($nextQuery) ?>">
+                            <span class="avatar avatar-lg"><?= e($initial($row['full_name'])) ?></span>
+                            <span class="flex-grow-1">
+                                <span class="d-block fw-bold"><?= e($row['full_name']) ?></span>
+                                <span class="d-block text-muted small"><?= e(ROLE_LABELS[$row['role']] ?? ucfirst($row['role'])) ?></span>
+                            </span>
+                            <i class="fa-solid fa-lock text-muted"></i>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php else: ?>
+                <div class="text-center">
+                    <span class="avatar avatar-xl mx-auto mb-3"><?= e($initial($selected['full_name'])) ?></span>
+                    <h1 class="h4 mb-0"><?= e($selected['full_name']) ?></h1>
+                    <div class="text-muted">Enter your 4-digit PIN</div>
+                    <?php if ($error !== null): ?>
+                        <div class="text-danger small fw-bold mt-2" role="alert"><?= e($error) ?></div>
+                    <?php endif; ?>
+                    <div class="pin-dots<?= $error !== null ? ' shake' : '' ?>" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                </div>
+
+                <form method="post" id="pin-form" autocomplete="off">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="next" value="<?= e($next) ?>">
+                    <input type="hidden" name="user_id" value="<?= (int) $selected['user_id'] ?>">
+                    <input type="hidden" name="pin" id="pin">
+                </form>
+
+                <div class="keypad">
+                    <?php foreach (range(1, 9) as $n): ?>
+                        <button class="btn" type="button" data-digit="<?= $n ?>"><?= $n ?></button>
+                    <?php endforeach; ?>
+                    <a class="btn" href="login.php?next=<?= e(urlencode($next)) ?>" aria-label="Choose another person"><i class="fa-solid fa-arrow-left"></i></a>
+                    <button class="btn" type="button" data-digit="0">0</button>
+                    <button class="btn" type="button" id="erase" aria-label="Delete last digit"><i class="fa-solid fa-delete-left"></i></button>
+                </div>
+                <script src="assets/js/login.js"></script>
             <?php endif; ?>
-
-            <form method="post" autocomplete="off">
-                <?= csrf_field() ?>
-                <input type="hidden" name="next" value="<?= e($next) ?>">
-                <label class="form-label d-block">Username
-                    <input class="form-control form-control-lg" type="text" name="username" maxlength="30"
-                        value="<?= e($username) ?>" autocapitalize="none" spellcheck="false" required autofocus>
-                </label>
-                <label class="form-label d-block mt-2">Password
-                    <input class="form-control form-control-lg" type="password" name="password" maxlength="200" required>
-                </label>
-                <button class="btn btn-primary btn-lg w-100 mt-3" type="submit">
-                    <i class="fa-solid fa-right-to-bracket"></i> Sign in
-                </button>
-            </form>
         </div>
-    </div>
+    </main>
 </body>
 
 </html>

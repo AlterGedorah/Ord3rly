@@ -41,135 +41,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $categories = $pdo->query('SELECT category_id, name FROM public.categories ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
 $menuItems = $pdo->query('SELECT * FROM public.fn_menu(NULL, false)')->fetchAll(PDO::FETCH_ASSOC);
 ?>
-<!DOCTYPE html>
-<html lang="en">
+<?php
+$pageTitle = 'Ord3rly — Menu & Admin';
+$active = 'admin';
+require __DIR__ . '/partials/header.php';
+?>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ord3rly Admin — Menu &amp; Categories</title>
-    <style>
-        * {
-            box-sizing: border-box;
-            font-family: system-ui, -apple-system, sans-serif;
-        }
-
-        body {
-            margin: 0;
-            padding: 14px;
-            background: #f4f5f7;
-            color: #1a1a1a;
-        }
-
-        .grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-
-        @media (max-width: 820px) {
-            .grid {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        .card {
-            background: #fff;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            padding: 14px;
-            margin-bottom: 12px;
-        }
-
-        label {
-            display: block;
-            margin-top: 8px;
-        }
-
-        input,
-        select {
-            width: 100%;
-            min-height: 44px;
-            padding: 8px;
-            margin-top: 4px;
-            border: 1px solid #bbb;
-            border-radius: 6px;
-            font-size: 15px;
-        }
-
-        button {
-            min-height: 48px;
-            padding: 10px 16px;
-            margin-top: 12px;
-            border: 1px solid #111;
-            border-radius: 6px;
-            background: #111;
-            color: #fff;
-            font-size: 15px;
-            cursor: pointer;
-        }
-
-        .ok {
-            background: #e6f7ed;
-            border: 1px solid #1b7a43;
-            color: #12542e;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 12px;
-        }
-
-        .err {
-            background: #ffe5e5;
-            border: 1px solid #c00;
-            color: #900;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 12px;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th,
-        td {
-            text-align: left;
-            padding: 8px;
-            border-bottom: 1px solid #eee;
-        }
-    </style>
-</head>
-
-<body>
-    <h2>Ord3rly Admin — Categories &amp; Menu Items</h2>
-    <p><a href="index.php">Back to Cashier POS</a></p>
+<div class="page">
+    <div class="page-head">
+        <h1>Menu &amp; Admin</h1>
+    </div>
 
     <?php if ($message !== null): ?>
-        <div class="ok"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
+        <div class="alert alert-success"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
     <?php endif; ?>
     <?php if ($error !== null): ?>
-        <div class="err"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
+        <div class="alert alert-danger"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
     <?php endif; ?>
 
-    <div class="grid">
-        <div class="card">
+    <div class="row g-3 mb-3">
+        <div class="col-lg-6"><div class="card set-card h-100">
             <h3>Add Category</h3>
             <form method="post">
                 <input type="hidden" name="action" value="add_category">
-                <label>Category Name
-                    <input type="text" name="category_name" maxlength="40" required>
+                <label class="form-label d-block">Category Name
+                    <input class="form-control" type="text" name="category_name" maxlength="40" required>
                 </label>
-                <button type="submit">Save Category</button>
+                <button class="btn btn-primary" type="submit">Save Category</button>
             </form>
         </div>
 
-        <div class="card">
+        </div>
+        <div class="col-lg-6"><div class="card set-card h-100">
             <h3>Add Menu Item</h3>
             <form method="post">
                 <input type="hidden" name="action" value="add_item">
-                <label>Category
-                    <select name="category_id" required>
+                <label class="form-label d-block">Category
+                    <select class="form-select" name="category_id" required>
                         <option value="">-- Select Category --</option>
                         <?php foreach ($categories as $cat): ?>
                             <option value="<?= (int) $cat['category_id'] ?>">
@@ -178,24 +86,24 @@ $menuItems = $pdo->query('SELECT * FROM public.fn_menu(NULL, false)')->fetchAll(
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label>Item Name
-                    <input type="text" name="item_name" maxlength="60" required>
+                <label class="form-label d-block">Item Name
+                    <input class="form-control" type="text" name="item_name" maxlength="60" required>
                 </label>
-                <label>Price (₱)
-                    <input type="number" name="price" step="0.01" min="0.01" required>
+                <label class="form-label d-block">Price (₱)
+                    <input class="form-control" type="number" name="price" step="0.01" min="0.01" required>
                 </label>
                 <label style="display:flex; align-items:center; gap:8px; margin-top:10px;">
-                    <input type="checkbox" name="is_made_to_order" value="1" style="width:auto; min-height:auto;">
+                    <input type="checkbox" name="is_made_to_order" value="1" class="form-check-input mt-0">
                     Made-to-Order item
                 </label>
-                <button type="submit">Save Menu Item</button>
+                <button class="btn btn-primary" type="submit">Save Menu Item</button>
             </form>
-        </div>
+        </div></div>
     </div>
 
-    <div class="card">
+    <div class="card set-card table-responsive">
         <h3>All Menu Items</h3>
-        <table>
+        <table class="table table-hover mb-0">
             <thead>
                 <tr>
                     <th>Item</th>
@@ -218,6 +126,6 @@ $menuItems = $pdo->query('SELECT * FROM public.fn_menu(NULL, false)')->fetchAll(
             </tbody>
         </table>
     </div>
-</body>
+</div>
 
-</html>
+<?php require __DIR__ . '/partials/footer.php'; ?>

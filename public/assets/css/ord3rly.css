@@ -1,0 +1,4 @@
+/* Additions for the PHP version (canteen theme.css stays untouched) */
+.ticket-form { display: contents; }
+.line .form-control { margin-top: .5rem; min-height: 36px; font-size: .85rem; }
+.dish[hidden] { display: none; }

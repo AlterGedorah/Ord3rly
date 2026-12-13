@@ -24,18 +24,23 @@ foreach ($menuObjects as $m) {
     $menuById[$m->getItemId()] = $m;
 }
 
-$error = null;
-$receiptText = null;
-$rawbtUrl = null;
-$savedOrder = null;
+session_start();
+
+// Show the result of the previous POST once (so refreshing never saves an order twice)
+$flash = $_SESSION['flash'] ?? [];
+unset($_SESSION['flash']);
+$error = $flash['error'] ?? null;
+$saved = $flash['saved'] ?? null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? 'create_order';
+    $result = [];
 
     try {
         if ($action === 'create_order') {
             $rawCart = json_decode((string) ($_POST['cart_json'] ?? '[]'), true, 512, JSON_THROW_ON_ERROR);
             $lineSpecs = [];
+            $total = 0.0;
             foreach ($rawCart as $row) {
                 $itemId = (int) ($row['item_id'] ?? 0);
                 $qty = (int) ($row['quantity'] ?? 0);
@@ -45,31 +50,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'quantity' => $qty,
                         'note' => (string) ($row['note'] ?? ''),
                     ];
+                    $total += $menuById[$itemId]->getPrice() * $qty;
                 }
             }
 
             $method = (string) ($_POST['payment_method'] ?? 'cash');
-            $cashGiven = ($method === 'cash' && ($_POST['cash_given'] ?? '') !== '') ? (float) $_POST['cash_given'] : null;
-            $gcashRef = ($method === 'gcash') ? trim((string) ($_POST['gcash_ref'] ?? '')) : null;
+            $cashGiven = null;
+            if ($method === 'cash') {
+                // Empty "Cash given" means exact payment
+                $input = (string) ($_POST['cash_given'] ?? '');
+                $cashGiven = $input === '' ? round($total, 2) : (float) $input;
+            }
+            $gcashRef = $method === 'gcash' ? trim((string) ($_POST['gcash_ref'] ?? '')) : null;
 
             $payment = new Payment(method: $method, cashGiven: $cashGiven, gcashRefNo: $gcashRef);
-            $savedOrder = $cashier->createOrder($lineSpecs, $payment);
+            $order = $cashier->createOrder($lineSpecs, $payment);
 
-            $ticket = $savedOrder->getTickets()[0] ?? null;
+            $ticket = $order->getTickets()[0] ?? null;
             if ($ticket !== null) {
-                $receiptText = $ticket->buildReceiptText(
-                    orderNo: $savedOrder->getOrderNo(),
-                    orderTime: $savedOrder->getCreatedAt(),
+                $text = $ticket->buildReceiptText(
+                    orderNo: $order->getOrderNo(),
+                    orderTime: $order->getCreatedAt(),
                     cashier: $cashier->getFullName(),
-                    orderItems: $savedOrder->getItems(),
-                    totalAmount: $savedOrder->getTotalAmount(),
+                    orderItems: $order->getItems(),
+                    totalAmount: $order->getTotalAmount(),
                     payment: $payment
                 );
                 $ticket->print($cashier->getUserId());
-                $rawbtUrl = $ticket->getRawbtUrl();
+                $result['saved'] = [
+                    'no' => $order->getOrderNo(),
+                    'total' => $order->getTotalAmount(),
+                    'text' => $text,
+                    'url' => $ticket->getRawbtUrl(),
+                    'ticket_id' => $ticket->getTicketId(),
+                ];
             }
-        } elseif ($action === 'update_status') {
-            $cashier->updateStatus((int) $_POST['order_id'], (string) $_POST['status']);
         } elseif ($action === 'mark_printed') {
             $tId = (int) ($_POST['ticket_id'] ?? 0);
             if ($tId > 0) {
@@ -78,343 +93,139 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } catch (\Throwable $e) {
-        $error = $e->getMessage();
+        $result['error'] = $e->getMessage();
     }
+
+    $_SESSION['flash'] = $result;
+    header('Location: index.php');
+    exit;
 }
 
-$activeOrders = $cashier->getActiveOrders();
+$categories = $pdo->query('SELECT category_id, name FROM public.categories ORDER BY category_id')->fetchAll(PDO::FETCH_ASSOC);
+$railCount = count($cashier->getActiveOrders());
+$pageTitle = 'Ord3rly POS';
+$active = 'pos';
 ?>
-<!DOCTYPE html>
-<html lang="en">
+<?php require __DIR__ . '/partials/header.php'; ?>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ord3rly POS</title>
-    <style>
-        * {
-            box-sizing: border-box;
-            font-family: system-ui, -apple-system, sans-serif;
-        }
+<div class="pos" id="pos">
+    <section class="pos-menu">
+        <?php if ($error !== null): ?>
+            <div class="alert alert-danger mb-0"><?= htmlspecialchars($error) ?></div>
+        <?php endif; ?>
 
-        body {
-            margin: 0;
-            padding: 12px;
-            background: #f4f5f7;
-            color: #1a1a1a;
-        }
-
-        .grid {
-            display: grid;
-            grid-template-columns: 1.5fr 1fr;
-            gap: 12px;
-        }
-
-        @media (max-width: 820px) {
-            .grid {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        .card {
-            background: #fff;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            padding: 12px;
-            margin-bottom: 12px;
-        }
-
-        button,
-        a.btn {
-            min-height: 48px;
-            padding: 10px 14px;
-            font-size: 15px;
-            border-radius: 6px;
-            border: 1px solid #333;
-            background: #fff;
-            color: #111;
-            cursor: pointer;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        button.primary,
-        a.btn.primary {
-            background: #111;
-            color: #fff;
-        }
-
-        .items {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-            gap: 8px;
-        }
-
-        .item-btn {
-            flex-direction: column;
-            align-items: flex-start;
-            text-align: left;
-            gap: 4px;
-        }
-
-        .cart-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 0;
-            border-bottom: 1px solid #eee;
-        }
-
-        input,
-        select {
-            min-height: 44px;
-            padding: 8px;
-            font-size: 15px;
-            border: 1px solid #bbb;
-            border-radius: 6px;
-            width: 100%;
-        }
-
-        .alert-err {
-            background: #ffe5e5;
-            border: 1px solid #c00;
-            color: #900;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 10px;
-        }
-
-        .alert-ok {
-            background: #e6f7ed;
-            border: 1px solid #1b7a43;
-            color: #12542e;
-            padding: 10px;
-            border-radius: 6px;
-            margin-bottom: 10px;
-        }
-
-        pre.receipt {
-            background: #fafafa;
-            border: 1px dashed #666;
-            padding: 10px;
-            overflow-x: auto;
-            font-size: 13px;
-        }
-    </style>
-</head>
-
-<body>
-    <h2>Ord3rly POS</h2>
-
-    <?php if ($error !== null): ?>
-        <div class="alert-err"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div>
-    <?php endif; ?>
-
-    <?php if ($savedOrder !== null && $rawbtUrl !== null): ?>
-        <?php $firstTicket = $savedOrder->getTickets()[0] ?? null; ?>
-        <div class="card alert-ok">
-            <strong>Saved Order #<?= $savedOrder->getOrderNo() ?></strong>
-            — Total: ₱<?= number_format($savedOrder->getTotalAmount(), 2) ?>
-            <pre class="receipt"><?= htmlspecialchars((string) $receiptText, ENT_QUOTES, 'UTF-8') ?></pre>
-            <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                <a class="btn primary" href="<?= htmlspecialchars($rawbtUrl, ENT_QUOTES, 'UTF-8') ?>">Print via RawBT</a>
-                <?php if ($firstTicket !== null): ?>
-                    <form method="post" style="display:inline;">
-                        <input type="hidden" name="action" value="mark_printed">
-                        <input type="hidden" name="ticket_id" value="<?= $firstTicket->getTicketId() ?>">
-                        <button type="submit">Mark Ticket Printed</button>
-                    </form>
-                <?php endif; ?>
+        <?php if ($saved !== null): ?>
+            <div class="alert alert-success mb-0">
+                <strong>Saved Order #<?= (int) $saved['no'] ?></strong> · ₱<?= number_format($saved['total'], 2) ?>
+                <details class="my-2">
+                    <summary>View ticket</summary>
+                    <pre class="receipt"><?= htmlspecialchars($saved['text']) ?></pre>
+                </details>
+                <form method="post" class="d-flex gap-2">
+                    <input type="hidden" name="action" value="mark_printed">
+                    <input type="hidden" name="ticket_id" value="<?= (int) $saved['ticket_id'] ?>">
+                    <a class="btn btn-primary btn-sm" href="<?= htmlspecialchars($saved['url']) ?>">Print via RawBT</a>
+                    <button class="btn btn-light btn-sm" type="submit">Mark Ticket Printed</button>
+                </form>
             </div>
+        <?php endif; ?>
+
+        <div class="toolbar">
+            <div class="input-icon">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input id="q" type="search" class="form-control" placeholder="Search the menu…" autocomplete="off">
+            </div>
+            <button id="mto" class="btn btn-light btn-filter" type="button">
+                <i class="fa-solid fa-fire-burner"></i><span>Made-To-Order Only</span>
+            </button>
         </div>
-    <?php endif; ?>
 
-    <div class="grid">
-        <div>
-            <div class="card">
-                <h3>Menu</h3>
-                <div class="items">
-                    <?php foreach ($menuObjects as $item): ?>
-                        <button type="button" class="item-btn" onclick='addItem(<?= json_encode([
-                            "item_id" => $item->getItemId(),
-                            "name" => $item->getName(),
-                            "price" => $item->getPrice(),
-                        ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'>
-                            <strong><?= htmlspecialchars($item->getName(), ENT_QUOTES, 'UTF-8') ?></strong>
-                            <span>₱<?= number_format($item->getPrice(), 2) ?></span>
-                        </button>
-                    <?php endforeach; ?>
-                </div>
-            </div>
+        <div class="cat-strip">
+            <button class="cat-btn active" data-cat="all" type="button"><i class="fa-solid fa-utensils"></i><span>All</span></button>
+            <?php foreach ($categories as $cat): ?>
+                <button class="cat-btn" data-cat="<?= (int) $cat['category_id'] ?>" type="button">
+                    <i class="fa-solid fa-bowl-food"></i><span><?= htmlspecialchars($cat['name']) ?></span>
+                </button>
+            <?php endforeach; ?>
+        </div>
 
-            <div class="card">
-                <h3>Active Orders</h3>
-                <?php if ($activeOrders === []): ?>
-                    <p>No active orders.</p>
-                <?php else: ?>
-                    <?php foreach ($activeOrders as $ord): ?>
-                        <div class="cart-row">
-                            <div>
-                                <strong>#<?= (int) $ord['order_no'] ?></strong>
-                                (<?= htmlspecialchars((string) $ord['status'], ENT_QUOTES, 'UTF-8') ?>)
-                                — ₱<?= number_format((float) $ord['total_amount'], 2) ?>
-                            </div>
-                            <form method="post" style="display:flex; gap:6px; margin:0;">
-                                <input type="hidden" name="action" value="update_status">
-                                <input type="hidden" name="order_id" value="<?= (int) $ord['order_id'] ?>">
-                                <?php if ($ord['status'] === 'pending'): ?>
-                                    <button type="submit" name="status" value="preparing">Preparing</button>
-                                <?php elseif ($ord['status'] === 'preparing'): ?>
-                                    <button type="submit" name="status" value="ready">Ready</button>
-                                <?php elseif ($ord['status'] === 'ready'): ?>
-                                    <button type="submit" name="status" value="served">Served</button>
+        <div class="pos-scroll">
+            <div class="menu-grid">
+                <?php foreach ($menuObjects as $item): ?>
+                    <button type="button" class="dish"
+                        data-id="<?= $item->getItemId() ?>"
+                        data-cat="<?= $item->getCategoryId() ?>"
+                        data-name="<?= htmlspecialchars($item->getName()) ?>"
+                        data-price="<?= $item->getPrice() ?>"
+                        data-mto="<?= $item->isMadeToOrder() ? 1 : 0 ?>">
+                        <div>
+                            <div class="dish-name"><?= htmlspecialchars($item->getName()) ?></div>
+                            <div class="dish-meta">
+                                <?php if ($item->isMadeToOrder()): ?>
+                                    <span class="chip chip-mto"><i class="fa-solid fa-fire-burner"></i> Made-To-Order</span>
+                                <?php else: ?>
+                                    <span class="chip chip-ready">Ready to serve</span>
                                 <?php endif; ?>
-                            </form>
+                            </div>
                         </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
+                        <div class="dish-price num">
+                            <span>₱<?= number_format($item->getPrice(), 2) ?></span><i class="fa-solid fa-plus"></i>
+                        </div>
+                    </button>
+                <?php endforeach; ?>
             </div>
         </div>
+    </section>
 
-        <div class="card">
-            <h3>Current Order</h3>
-            <div id="cartList">Cart is empty.</div>
-            <hr>
-            <p><strong>Total: ₱<span id="totalDisplay">0.00</span></strong></p>
+    <aside class="ticket">
+        <form method="post" id="orderForm" class="ticket-form">
+            <input type="hidden" name="action" value="create_order">
+            <input type="hidden" name="cart_json" id="cartJson">
+            <input type="hidden" name="payment_method" id="payMethod" value="cash">
 
-            <form method="post" id="orderForm" onsubmit="return prepareOrderSubmit()">
-                <input type="hidden" name="action" value="create_order">
-                <input type="hidden" name="cart_json" id="cartJson">
-
-                <label>Payment Method
-                    <select name="payment_method" id="payMethod" onchange="togglePaymentFields()">
-                        <option value="cash">Cash</option>
-                        <option value="gcash">GCash</option>
-                    </select>
-                </label>
-
-                <div id="cashBox" style="margin-top:8px;">
-                    <label>Cash Given (₱)
-                        <input type="number" step="0.01" min="0" name="cash_given" id="cashGiven"
-                            oninput="updateChange()">
-                    </label>
-                    <p>Change: <strong>₱<span id="changeDisplay">0.00</span></strong></p>
+            <div class="ticket-head">
+                <div>
+                    <h2>Order Details</h2>
+                    <div class="small text-muted" id="tcount"></div>
                 </div>
-
-                <div id="gcashBox" style="margin-top:8px; display:none;">
-                    <label>GCash Reference No.
-                        <input type="text" maxlength="30" name="gcash_ref" id="gcashRef">
-                    </label>
+                <div class="d-flex gap-2">
+                    <button id="clear" class="btn btn-outline-danger btn-sm" type="button">Clear</button>
+                    <button id="closeT" class="btn btn-light btn-sm btn-icon d-lg-none" type="button" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-
-                <div style="display:flex; gap:8px; margin-top:12px;">
-                    <button type="button" onclick="clearCart()">Clear</button>
-                    <button type="submit" class="primary" style="flex:1;">Save &amp; Print Ticket</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <script>
-        let cart = [];
-
-        function addItem(item) {
-            const existing = cart.find(x => x.item_id === item.item_id);
-            if (existing) {
-                if (existing.quantity < 99) existing.quantity += 1;
-            } else {
-                cart.push({ item_id: item.item_id, name: item.name, price: item.price, quantity: 1, note: '' });
-            }
-            renderCart();
-        }
-
-        function changeQty(idx, delta) {
-            cart[idx].quantity += delta;
-            if (cart[idx].quantity <= 0) cart.splice(idx, 1);
-            renderCart();
-        }
-
-        function setNote(idx, val) {
-            cart[idx].note = val.slice(0, 100);
-        }
-
-        function clearCart() {
-            cart = [];
-            renderCart();
-        }
-
-        function getTotal() {
-            return cart.reduce((sum, x) => sum + (x.price * x.quantity), 0);
-        }
-
-        function togglePaymentFields() {
-            const m = document.getElementById('payMethod').value;
-            document.getElementById('cashBox').style.display = m === 'cash' ? 'block' : 'none';
-            document.getElementById('gcashBox').style.display = m === 'gcash' ? 'block' : 'none';
-            updateChange();
-        }
-
-        function updateChange() {
-            const total = getTotal();
-            const given = parseFloat(document.getElementById('cashGiven').value || '0');
-            const diff = given - total;
-            document.getElementById('changeDisplay').textContent = (diff > 0 ? diff : 0).toFixed(2);
-        }
-
-        function renderCart() {
-            const box = document.getElementById('cartList');
-            if (cart.length === 0) {
-                box.innerHTML = 'Cart is empty.';
-                document.getElementById('totalDisplay').textContent = '0.00';
-                updateChange();
-                return;
-            }
-            box.innerHTML = cart.map((x, i) => `
-        <div class="cart-row" style="flex-direction:column; align-items:stretch;">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span><strong>${x.name}</strong> (₱${(x.price * x.quantity).toFixed(2)})</span>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <button type="button" onclick="changeQty(${i}, -1)">-</button>
-              <span>${x.quantity}</span>
-              <button type="button" onclick="changeQty(${i}, 1)">+</button>
             </div>
-          </div>
-          <input type="text" placeholder="Note (max 100 chars)" maxlength="100" value="${x.note.replace(/"/g, '&quot;')}" oninput="setNote(${i}, this.value)" style="margin-top:6px;">
-        </div>
-      `).join('');
-            document.getElementById('totalDisplay').textContent = getTotal().toFixed(2);
-            updateChange();
-        }
 
-        function prepareOrderSubmit() {
-            if (cart.length === 0) {
-                alert('Add at least one item first.');
-                return false;
-            }
-            const method = document.getElementById('payMethod').value;
-            const total = getTotal();
-            if (method === 'cash') {
-                const given = parseFloat(document.getElementById('cashGiven').value || '0');
-                if (given < total) {
-                    alert('Cash given is less than total.');
-                    return false;
-                }
-            } else if (method === 'gcash') {
-                const ref = document.getElementById('gcashRef').value.trim();
-                if (!ref) {
-                    alert('GCash reference number is required.');
-                    return false;
-                }
-            }
-            document.getElementById('cartJson').value = JSON.stringify(
-                cart.map(({ item_id, quantity, note }) => ({ item_id, quantity, note }))
-            );
-            return true;
-        }
-    </script>
-</body>
+            <div class="ticket-lines" id="lines"></div>
 
-</html>
+            <div class="ticket-foot">
+                <div class="pay-methods">
+                    <button class="btn active" data-method="Cash" type="button"><i class="fa-solid fa-money-bill-wave"></i>Cash</button>
+                    <button class="btn" data-method="GCash" type="button"><i class="fa-solid fa-qrcode"></i>GCash</button>
+                </div>
+                <div class="pay-panel" id="cashp">
+                    <div class="d-flex align-items-center justify-content-between gap-2">
+                        <label class="fw-semibold" for="cash">Cash given (₱)</label>
+                        <input id="cash" name="cash_given" type="number" step="0.01" min="0" class="form-control text-end fw-bold" style="max-width:132px" placeholder="Exact">
+                    </div>
+                    <div class="quick-cash">
+                        <button class="btn btn-light" data-cash="" type="button">Exact</button>
+                        <?php foreach ([100, 200, 500, 1000] as $v): ?>
+                            <button class="btn btn-light" data-cash="<?= $v ?>" type="button"><?= $v ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="change-row"><span id="chlbl">Change</span><b class="num" id="change">₱0.00</b></div>
+                </div>
+                <div class="pay-panel" id="gcp" hidden>
+                    <label class="form-label mb-1" for="ref">GCash Reference #</label>
+                    <input id="ref" name="gcash_ref" class="form-control" maxlength="30">
+                </div>
+                <div class="total-row"><span class="lbl">Total Amount</span><span class="amt num" id="total">₱0.00</span></div>
+                <button id="save" class="btn btn-primary btn-save w-100" type="submit" disabled><i class="fa-solid fa-print"></i>Save &amp; Print</button>
+            </div>
+        </form>
+    </aside>
+
+    <button class="btn btn-primary cart-fab" id="fab" type="button"><i class="fa-solid fa-cart-shopping"></i><span id="fab-t"></span></button>
+</div>
+
+<script src="assets/js/pos.js"></script>
+<?php require __DIR__ . '/partials/footer.php'; ?>

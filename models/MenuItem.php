@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Ord3rly\Models;
@@ -51,11 +52,12 @@ final class MenuItem
                 );
                 $itemIdOut = null;
                 $stmt->bindValue(':user_id', $adminId, PDO::PARAM_INT);
+                $stmt->bindValue(':item_id', $this->itemId, PDO::PARAM_INT);
                 $stmt->bindValue(':category_id', $this->categoryId, PDO::PARAM_INT);
                 $stmt->bindValue(':name', $this->name, PDO::PARAM_STR);
                 $stmt->bindValue(':price', $this->price, PDO::PARAM_STR);
+                $stmt->bindValue(':available', $this->isAvailable, PDO::PARAM_BOOL);
                 $stmt->bindValue(':mto', $this->isMadeToOrder, PDO::PARAM_BOOL);
-                $stmt->bindParam(':item_id', $itemIdOut, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 12);
                 $stmt->execute();
                 $this->itemId = (int) $itemIdOut;
             } else {
@@ -124,4 +126,3 @@ final class MenuItem
         return $this->isMadeToOrder;
     }
 }
-?>

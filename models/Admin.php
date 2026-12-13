@@ -31,18 +31,7 @@ final class Admin extends User
                 $stmt->bindParam(':item_id', $outId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 12);
                 $stmt->execute();
             } else {
-                $stmt = $this->pdo->prepare(
-                    'CALL public.sp_update_menu_item(:user_id, :item_id, :category_id, :name, :price, :available, :mto)'
-                );
-                $stmt->execute([
-                    ':user_id' => $this->getUserId(),
-                    ':item_id' => $itemId,
-                    ':category_id' => $categoryId,
-                    ':name' => $name,
-                    ':price' => $price,
-                    ':available' => $isAvailable,
-                    ':mto' => $isMadeToOrder,
-                ]);
+                $this->callUpdateMenuItem($itemId, $categoryId, $name, $price, $isAvailable, $isMadeToOrder);
             }
             $this->pdo->query('COMMIT');
         } catch (\Throwable $e) {
@@ -50,7 +39,78 @@ final class Admin extends User
             throw $e;
         }
     }
+    /** Edit an existing menu item (name, price, category, availability, made-to-order). */
+    public function updateMenuItem(
+        int $itemId,
+        int $categoryId,
+        string $name,
+        float $price,
+        bool $isAvailable,
+        bool $isMadeToOrder
+    ): void {
+        $this->pdo->query('BEGIN');
+        try {
+            $this->callUpdateMenuItem($itemId, $categoryId, $name, $price, $isAvailable, $isMadeToOrder);
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
 
+    /** Remove a menu item. Items that already appear on past orders are soft-deleted by the database. */
+    public function deleteMenuItem(int $itemId): void
+    {
+        $this->pdo->query('BEGIN');
+        try {
+            $stmt = $this->pdo->prepare('CALL public.sp_delete_menu_item(:user_id, :item_id)');
+            $stmt->bindValue(':user_id', $this->getUserId(), PDO::PARAM_INT);
+            $stmt->bindValue(':item_id', $itemId, PDO::PARAM_INT);
+            $stmt->execute();
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    /** Delete a category (the database refuses while it still has menu items). */
+    public function deleteCategory(int $categoryId): void
+    {
+        $this->pdo->query('BEGIN');
+        try {
+            $stmt = $this->pdo->prepare('CALL public.sp_delete_category(:user_id, :category_id)');
+            $stmt->bindValue(':user_id', $this->getUserId(), PDO::PARAM_INT);
+            $stmt->bindValue(':category_id', $categoryId, PDO::PARAM_INT);
+            $stmt->execute();
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    /** Runs sp_update_menu_item; caller owns the transaction. Booleans are bound explicitly (PDO sends false as '' otherwise). */
+    private function callUpdateMenuItem(
+        int $itemId,
+        int $categoryId,
+        string $name,
+        float $price,
+        bool $isAvailable,
+        bool $isMadeToOrder
+    ): void {
+        $stmt = $this->pdo->prepare(
+            'CALL public.sp_update_menu_item(:user_id, :item_id, :category_id, :name, :price, :available, :mto)'
+        );
+        $stmt->bindValue(':user_id', $this->getUserId(), PDO::PARAM_INT);
+        $stmt->bindValue(':item_id', $itemId, PDO::PARAM_INT);
+        $stmt->bindValue(':category_id', $categoryId, PDO::PARAM_INT);
+        $stmt->bindValue(':name', $name, PDO::PARAM_STR);
+        $stmt->bindValue(':price', $price, PDO::PARAM_STR);
+        $stmt->bindValue(':available', $isAvailable, PDO::PARAM_BOOL);
+        $stmt->bindValue(':mto', $isMadeToOrder, PDO::PARAM_BOOL);
+        $stmt->execute();
+    }
     public function manageCategories(string $name, ?int $categoryId = null): void
     {
         $this->pdo->query('BEGIN');

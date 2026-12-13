@@ -132,14 +132,30 @@ final class Order
             throw $e;
         }
 
-        $this->orderId = (int) $orderIdOut;
-        $this->orderNo = (int) $orderNoOut;
-        $this->createdAt = date('Y-m-d H:i:s');
+        $orderStmt = $this->pdo->query(
+            "SELECT order_id, order_no, created_at
+             FROM public.orders
+             WHERE order_date = ((now() AT TIME ZONE 'Asia/Manila')::date)
+             ORDER BY order_id DESC
+             LIMIT 1"
+        );
+        $latestOrder = $orderStmt->fetch(PDO::FETCH_ASSOC);
+
+        $this->orderId = $latestOrder ? (int) $latestOrder['order_id'] : (int) $orderIdOut;
+        $this->orderNo = $latestOrder ? (int) $latestOrder['order_no'] : (int) $orderNoOut;
+        $this->createdAt = $latestOrder ? (string) $latestOrder['created_at'] : date('Y-m-d H:i:s');
         $this->totalAmount = $total;
+
+        $ticketStmt = $this->pdo->prepare(
+            'SELECT ticket_id FROM public.tickets WHERE order_id = :order_id ORDER BY ticket_id DESC LIMIT 1'
+        );
+        $ticketStmt->execute([':order_id' => $this->orderId]);
+        $latestTicketId = $ticketStmt->fetchColumn();
+        $resolvedTicketId = $latestTicketId !== false ? (int) $latestTicketId : (int) $ticketIdOut;
 
         $this->tickets[] = new Ticket(
             pdo: $this->pdo,
-            ticketId: (int) $ticketIdOut,
+            ticketId: $resolvedTicketId,
             orderId: $this->orderId,
             isReprint: false,
             printStatus: 'pending'

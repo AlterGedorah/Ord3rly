@@ -17,7 +17,7 @@ use Ord3rly\Models\MenuItem;
 use Ord3rly\Models\Payment;
 
 /** @var PDO $pdo */
-$cashier = new Cashier($pdo, userId: 1, username: 'cashier1', isActive: true, fullName: 'Cashier', role: 'cashier');
+$cashier = new Cashier($pdo, userId: 2, username: 'owner', isActive: true, fullName: 'Owner', role: 'owner');
 $menuObjects = MenuItem::listAvailable($pdo);
 $menuById = [];
 foreach ($menuObjects as $m) {

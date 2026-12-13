@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Ord3rly\Models;
@@ -143,7 +144,12 @@ final class Admin extends User
     {
         return $this->pdo->query('SELECT * FROM public.fn_list_users()')->fetchAll(PDO::FETCH_ASSOC);
     }
-
+    /** @return int[] user_ids of sign-ups still waiting for approval */
+    public function pendingStaffIds(): array
+    {
+        $rows = $this->pdo->query('SELECT user_id FROM public.fn_list_pending_user_ids()')->fetchAll(PDO::FETCH_COLUMN);
+        return array_map('intval', $rows);
+    }
     /** One row: order_count, gross_sales, avg_order, cash_sales, gcash_sales, cancelled_count, cancelled_amount. */
     public function salesSummary(string $from, string $to): array
     {
@@ -196,4 +202,3 @@ final class Admin extends User
         return $exitCode;
     }
 }
-?>

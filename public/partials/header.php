@@ -18,6 +18,8 @@ $links = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($pageTitle) ?></title>
+    <link rel="icon" href="assets/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="assets/icons/icon-512.png">
     <link rel="stylesheet" href="assets/css/bootstrap.min.css">
     <link rel="stylesheet" href="assets/css/fontawesome.min.css">
     <link rel="stylesheet" href="assets/css/solid.min.css">
@@ -38,7 +40,9 @@ $links = [
                 </div>
                 <nav class="rail-nav">
                     <?php foreach ($links as $key => [$href, $ic, $label, $roles]): ?>
-                        <?php if (!in_array($me['role'], $roles, true)) { continue; } ?>
+                        <?php if (!in_array($me['role'], $roles, true)) {
+                            continue;
+                        } ?>
                         <a class="rail-link <?= $active === $key ? 'active' : '' ?>" href="<?= $href ?>" title="<?= htmlspecialchars($label) ?>">
                             <i class="fa-solid fa-<?= $ic ?>"></i><span class="lbl"><?= htmlspecialchars($label) ?></span>
                             <?php if ($key === 'orders' && !empty($railCount)): ?>

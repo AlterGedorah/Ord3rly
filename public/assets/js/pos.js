@@ -112,7 +112,6 @@
         const gcash = $('#payMethod').value === 'gcash';
         let problem = '';
         if (!cart.length) problem = 'Add at least one item first.';
-        else if (gcash && $('#ref').value.trim() === '') problem = 'GCash reference number is required.';
         else if (!gcash && $('#cash').value !== '' && Number($('#cash').value) < total()) problem = 'Cash given is less than total.';
         if (problem) { e.preventDefault(); alert(problem); return; }
         $('#cartJson').value = JSON.stringify(cart.map((l) => ({ item_id: l.id, quantity: l.qty, note: l.note })));

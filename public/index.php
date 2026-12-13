@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db_conn.php';
@@ -218,8 +219,7 @@ $active = 'pos';
                     <div class="change-row"><span id="chlbl">Change</span><b class="num" id="change">₱0.00</b></div>
                 </div>
                 <div class="pay-panel" id="gcp" hidden>
-                    <label class="form-label mb-1" for="ref">GCash Reference #</label>
-                    <input id="ref" name="gcash_ref" class="form-control" maxlength="30">
+                    <label class="form-label mb-1" for="ref">GCash Reference # <span class="text-muted">(optional)</span></label> <input id="ref" name="gcash_ref" class="form-control" maxlength="30">
                 </div>
                 <div class="total-row"><span class="lbl">Total Amount</span><span class="amt num" id="total">₱0.00</span></div>
                 <button id="save" class="btn btn-primary btn-save w-100" type="submit" disabled><i class="fa-solid fa-print"></i>Save &amp; Print</button>

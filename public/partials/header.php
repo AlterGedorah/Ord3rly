@@ -1,9 +1,14 @@
 <?php
 /* Shared page top + sidebar. Set $pageTitle, $active and $railCount before including. */
+$me = auth_user() ?? ['full_name' => '', 'role' => ''];
+
+// key => [href, icon, label, roles allowed to see it]
 $links = [
-    'pos'    => ['index.php',  'cash-register', 'Cashier POS'],
-    'orders' => ['orders.php', 'fire-burner',   'Active Orders'],
-    'admin'  => ['admin.php',  'user-shield',   'Menu & Admin'],
+    'pos'     => ['index.php',   'cash-register', 'Cashier POS',   ['admin', 'cashier']],
+    'orders'  => ['orders.php',  'fire-burner',   'Active Orders', ['admin', 'cashier']],
+    'reports' => ['reports.php', 'chart-line',    'Sales Reports', ['admin']],
+    'admin'   => ['admin.php',   'user-shield',   'Menu & Admin',  ['admin']],
+    'staff'   => ['staff.php',   'users',         'Staff',         ['admin']],
 ];
 ?>
 <!DOCTYPE html>
@@ -32,7 +37,8 @@ $links = [
                     </div>
                 </div>
                 <nav class="rail-nav">
-                    <?php foreach ($links as $key => [$href, $ic, $label]): ?>
+                    <?php foreach ($links as $key => [$href, $ic, $label, $roles]): ?>
+                        <?php if (!in_array($me['role'], $roles, true)) { continue; } ?>
                         <a class="rail-link <?= $active === $key ? 'active' : '' ?>" href="<?= $href ?>" title="<?= htmlspecialchars($label) ?>">
                             <i class="fa-solid fa-<?= $ic ?>"></i><span class="lbl"><?= htmlspecialchars($label) ?></span>
                             <?php if ($key === 'orders' && !empty($railCount)): ?>
@@ -42,5 +48,22 @@ $links = [
                     <?php endforeach; ?>
                 </nav>
             </div>
+            <?php if ($me['full_name'] !== ''): ?>
+                <div class="rail-foot">
+                    <div class="who">
+                        <div class="avatar"><?= e(mb_strtoupper(mb_substr($me['full_name'], 0, 1))) ?></div>
+                        <div>
+                            <div class="who-name"><?= e($me['full_name']) ?></div>
+                            <div class="who-role"><?= e(ucfirst($me['role'])) ?></div>
+                        </div>
+                    </div>
+                    <form method="post" action="logout.php">
+                        <?= csrf_field() ?>
+                        <button class="btn btn-light w-100" type="submit" title="Sign out">
+                            <i class="fa-solid fa-right-from-bracket"></i><span class="signout-lbl ms-2">Sign out</span>
+                        </button>
+                    </form>
+                </div>
+            <?php endif; ?>
         </aside>
         <main id="view">

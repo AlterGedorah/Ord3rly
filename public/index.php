@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db_conn.php';
+require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../models/User.php';
 require_once __DIR__ . '/../models/Cashier.php';
 require_once __DIR__ . '/../models/Admin.php';
@@ -17,14 +18,13 @@ use Ord3rly\Models\MenuItem;
 use Ord3rly\Models\Payment;
 
 /** @var PDO $pdo */
-$cashier = new Cashier($pdo, userId: 1, username: 'cashier1', isActive: true, fullName: 'Cashier', role: 'cashier');
+$authUser = require_login();                 // redirects to login.php when signed out
+$cashier = make_cashier($pdo, $authUser);    // acting user comes from the session
 $menuObjects = MenuItem::listAvailable($pdo);
 $menuById = [];
 foreach ($menuObjects as $m) {
     $menuById[$m->getItemId()] = $m;
 }
-
-session_start();
 
 // Show the result of the previous POST once (so refreshing never saves an order twice)
 $flash = $_SESSION['flash'] ?? [];
@@ -33,6 +33,7 @@ $error = $flash['error'] ?? null;
 $saved = $flash['saved'] ?? null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
     $action = $_POST['action'] ?? 'create_order';
     $result = [];
 
@@ -93,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } catch (\Throwable $e) {
-        $result['error'] = $e->getMessage();
+        $result['error'] = friendly_error($e);
     }
 
     $_SESSION['flash'] = $result;
@@ -122,6 +123,7 @@ $active = 'pos';
                     <pre class="receipt"><?= htmlspecialchars($saved['text']) ?></pre>
                 </details>
                 <form method="post" class="d-flex gap-2">
+                    <?= csrf_field() ?>
                     <input type="hidden" name="action" value="mark_printed">
                     <input type="hidden" name="ticket_id" value="<?= (int) $saved['ticket_id'] ?>">
                     <a class="btn btn-primary btn-sm" href="<?= htmlspecialchars($saved['url']) ?>">Print via RawBT</a>
@@ -179,6 +181,7 @@ $active = 'pos';
 
     <aside class="ticket">
         <form method="post" id="orderForm" class="ticket-form">
+            <?= csrf_field() ?>
             <input type="hidden" name="action" value="create_order">
             <input type="hidden" name="cart_json" id="cartJson">
             <input type="hidden" name="payment_method" id="payMethod" value="cash">

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db_conn.php';
+require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../models/User.php';
 require_once __DIR__ . '/../models/Cashier.php';
 require_once __DIR__ . '/../models/Admin.php';
@@ -11,13 +12,14 @@ require_once __DIR__ . '/../models/MenuItem.php';
 use Ord3rly\Models\Admin;
 
 /** @var PDO $pdo */
-$adminId = 1; // Set to your admin user_id from public.users
-$admin = new Admin($pdo, userId: $adminId, username: 'admin', isActive: true, fullName: 'System Admin', role: 'admin');
+$authUser = require_role('admin');          // cashiers get a 403, signed-out visitors go to login.php
+$admin = make_admin($pdo, $authUser);
 
 $message = null;
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
     $action = $_POST['action'] ?? '';
 
     try {
@@ -34,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Menu item added.';
         }
     } catch (\Throwable $e) {
-        $error = $e->getMessage();
+        $error = friendly_error($e);
     }
 }
 
@@ -63,6 +65,7 @@ require __DIR__ . '/partials/header.php';
         <div class="col-lg-6"><div class="card set-card h-100">
             <h3>Add Category</h3>
             <form method="post">
+                <?= csrf_field() ?>
                 <input type="hidden" name="action" value="add_category">
                 <label class="form-label d-block">Category Name
                     <input class="form-control" type="text" name="category_name" maxlength="40" required>
@@ -75,6 +78,7 @@ require __DIR__ . '/partials/header.php';
         <div class="col-lg-6"><div class="card set-card h-100">
             <h3>Add Menu Item</h3>
             <form method="post">
+                <?= csrf_field() ?>
                 <input type="hidden" name="action" value="add_item">
                 <label class="form-label d-block">Category
                     <select class="form-select" name="category_id" required>

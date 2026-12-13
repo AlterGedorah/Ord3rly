@@ -138,6 +138,50 @@ final class Admin extends User
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** @return array<int, array<string, mixed>> */
+    public function listStaff(): array
+    {
+        return $this->pdo->query('SELECT * FROM public.fn_list_users()')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** One row: order_count, gross_sales, avg_order, cash_sales, gcash_sales, cancelled_count, cancelled_amount. */
+    public function salesSummary(string $from, string $to): array
+    {
+        return $this->reportRows('SELECT * FROM public.fn_sales_summary(:f, :t)', $from, $to)[0] ?? [];
+    }
+
+    /** @return array<int, array<string, mixed>> order_date, order_count, total_sales */
+    public function salesByDay(string $from, string $to): array
+    {
+        return $this->reportRows('SELECT * FROM public.fn_sales_by_day(:f, :t)', $from, $to);
+    }
+
+    /** @return array<int, array<string, mixed>> cashier, order_count, total_sales */
+    public function salesByCashier(string $from, string $to): array
+    {
+        return $this->reportRows('SELECT * FROM public.fn_sales_by_cashier(:f, :t)', $from, $to);
+    }
+
+    /** @return array<int, array<string, mixed>> item_id, item_name, qty_sold, sales */
+    public function bestSellers(string $from, string $to, int $limit = 10): array
+    {
+        return $this->reportRows('SELECT * FROM public.fn_best_sellers(:f, :t, :n)', $from, $to, [':n' => $limit]);
+    }
+
+    /** @return array<int, array<string, mixed>> item_name, qty_sold, sales */
+    public function madeToOrderSales(string $from, string $to): array
+    {
+        return $this->reportRows('SELECT * FROM public.fn_mto_sales(:f, :t)', $from, $to);
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function reportRows(string $sql, string $from, string $to, array $extra = []): array
+    {
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([':f' => $from, ':t' => $to] + $extra);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function backupDatabase(string $outputFilePath): int
     {
         $cmd = sprintf('pg_dump -d orderly > %s 2>&1', escapeshellarg($outputFilePath));

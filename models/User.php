@@ -7,6 +7,9 @@ use PDO;
 
 class User
 {
+    /** A valid bcrypt hash that matches nothing we care about (used only to equalise login timing). */
+    private const DUMMY_HASH = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+
     protected PDO $pdo;
     protected int $userId;
     protected string $username;
@@ -39,7 +42,11 @@ class User
         $stmt->execute([':username' => $username]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$row || !password_verify($password, (string) $row['password_hash'])) {
+        // Always run one bcrypt check, even for unknown usernames, so response time
+        // does not reveal which usernames exist.
+        $hash = $row ? (string) $row['password_hash'] : self::DUMMY_HASH;
+        $ok = password_verify($password, $hash);
+        if (!$row || !$ok) {
             return false;
         }
 

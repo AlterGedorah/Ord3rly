@@ -2,3 +2,13 @@
 .ticket-form { display: contents; }
 .line .form-control { margin-top: .5rem; min-height: 36px; font-size: .85rem; }
 .dish[hidden] { display: none; }
+
+/* ---- auth, reports and staff pages ---- */
+@media (max-width: 1199.98px) { .rail-foot .signout-lbl { display: none; } }
+.rail-foot form .btn { min-height: 40px; }
+.rpt-bar { display: flex; align-items: center; gap: .6rem; }
+.rpt-bar .bar { flex: 1; min-width: 60px; }
+.rpt-total td { font-weight: 800; background: var(--cp-surface-2); }
+.staff-edit summary { cursor: pointer; color: var(--cp-brand); font-weight: 600; list-style: none; }
+.staff-edit summary::-webkit-details-marker { display: none; }
+.staff-edit[open] summary { margin-bottom: .75rem; }

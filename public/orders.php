@@ -2,17 +2,18 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/db_conn.php';
+require_once __DIR__ . '/../config/auth.php';
 require_once __DIR__ . '/../models/User.php';
 require_once __DIR__ . '/../models/Cashier.php';
 
 use Ord3rly\Models\Cashier;
 
-session_start();
-
 /** @var PDO $pdo */
-$cashier = new Cashier($pdo, userId: 1, username: 'cashier1', isActive: true, fullName: 'Cashier', role: 'cashier');
+$authUser = require_login();                 // redirects to login.php when signed out
+$cashier = make_cashier($pdo, $authUser);    // acting user comes from the session
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
     try {
         $orderId = (int) ($_POST['order_id'] ?? 0);
         if (($_POST['action'] ?? '') === 'cancel') {
@@ -21,7 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cashier->updateStatus($orderId, (string) ($_POST['status'] ?? ''));
         }
     } catch (\Throwable $e) {
-        $_SESSION['order_error'] = $e->getMessage();
+        $_SESSION['order_error'] = friendly_error($e);
     }
     header('Location: orders.php');
     exit;
@@ -95,6 +96,7 @@ require __DIR__ . '/partials/header.php';
                     <div class="qfoot">
                         <?php if ($ord['status'] !== 'ready'): ?>
                             <form method="post" onsubmit="this.reason.value = prompt('Reason for cancelling?') || ''; return this.reason.value !== '';">
+                                <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="cancel">
                                 <input type="hidden" name="order_id" value="<?= (int) $ord['order_id'] ?>">
                                 <input type="hidden" name="reason">
@@ -102,6 +104,7 @@ require __DIR__ . '/partials/header.php';
                             </form>
                         <?php endif; ?>
                         <form method="post" class="flex-grow-1">
+                            <?= csrf_field() ?>
                             <input type="hidden" name="order_id" value="<?= (int) $ord['order_id'] ?>">
                             <button class="btn btn-primary w-100" type="submit" name="status" value="<?= $next ?>"><?= $label ?></button>
                         </form>

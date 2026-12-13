@@ -1,0 +1,155 @@
+<?php
+declare(strict_types=1);
+
+namespace Ord3rly\Models;
+
+use PDO;
+
+final class Admin extends User
+{
+    public function manageMenu(
+        int $categoryId,
+        string $name,
+        float $price,
+        bool $isMadeToOrder = false,
+        ?int $itemId = null,
+        bool $isAvailable = true
+    ): void {
+        $this->pdo->query('BEGIN');
+        try {
+            if ($itemId === null) {
+                $stmt = $this->pdo->prepare(
+                    'CALL public.sp_create_menu_item(:user_id, :category_id, :name, :price, :mto, :item_id)'
+                );
+                $outId = null;
+                $stmt->bindValue(':user_id', $this->getUserId(), PDO::PARAM_INT);
+                $stmt->bindValue(':category_id', $categoryId, PDO::PARAM_INT);
+                $stmt->bindValue(':name', $name, PDO::PARAM_STR);
+                $stmt->bindValue(':price', $price, PDO::PARAM_STR);
+                $stmt->bindValue(':mto', $isMadeToOrder, PDO::PARAM_BOOL);
+                $stmt->bindParam(':item_id', $outId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 12);
+                $stmt->execute();
+            } else {
+                $stmt = $this->pdo->prepare(
+                    'CALL public.sp_update_menu_item(:user_id, :item_id, :category_id, :name, :price, :available, :mto)'
+                );
+                $stmt->execute([
+                    ':user_id' => $this->getUserId(),
+                    ':item_id' => $itemId,
+                    ':category_id' => $categoryId,
+                    ':name' => $name,
+                    ':price' => $price,
+                    ':available' => $isAvailable,
+                    ':mto' => $isMadeToOrder,
+                ]);
+            }
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    public function manageCategories(string $name, ?int $categoryId = null): void
+    {
+        $this->pdo->query('BEGIN');
+        try {
+            if ($categoryId === null) {
+                $stmt = $this->pdo->prepare('CALL public.sp_create_category(:user_id, :name, :category_id)');
+                $outId = null;
+                $stmt->bindValue(':user_id', $this->getUserId(), PDO::PARAM_INT);
+                $stmt->bindValue(':name', $name, PDO::PARAM_STR);
+                $stmt->bindParam(':category_id', $outId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 12);
+                $stmt->execute();
+            } else {
+                $stmt = $this->pdo->prepare('CALL public.sp_update_category(:user_id, :category_id, :name)');
+                $stmt->execute([
+                    ':user_id' => $this->getUserId(),
+                    ':category_id' => $categoryId,
+                    ':name' => $name,
+                ]);
+            }
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    public function manageStaff(
+        string $username,
+        string $fullName,
+        string $role,
+        ?string $plainPassword = null,
+        ?int $targetUserId = null,
+        bool $isActive = true
+    ): void {
+        $this->pdo->query('BEGIN');
+        try {
+            if ($targetUserId === null) {
+                $hash = password_hash((string) $plainPassword, PASSWORD_BCRYPT);
+                $stmt = $this->pdo->prepare(
+                    'CALL public.sp_create_user(:admin_id, :username, :hash, :full_name, :role, :user_id)'
+                );
+                $outId = null;
+                $stmt->bindValue(':admin_id', $this->getUserId(), PDO::PARAM_INT);
+                $stmt->bindValue(':username', $username, PDO::PARAM_STR);
+                $stmt->bindValue(':hash', $hash, PDO::PARAM_STR);
+                $stmt->bindValue(':full_name', $fullName, PDO::PARAM_STR);
+                $stmt->bindValue(':role', $role, PDO::PARAM_STR);
+                $stmt->bindParam(':user_id', $outId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 12);
+                $stmt->execute();
+            } else {
+                $hash = ($plainPassword !== null && $plainPassword !== '')
+                    ? password_hash($plainPassword, PASSWORD_BCRYPT)
+                    : null;
+                $stmt = $this->pdo->prepare(
+                    'CALL public.sp_update_user(:admin_id, :user_id, :full_name, :role, :active, :hash)'
+                );
+                $stmt->execute([
+                    ':admin_id' => $this->getUserId(),
+                    ':user_id' => $targetUserId,
+                    ':full_name' => $fullName,
+                    ':role' => $role,
+                    ':active' => $isActive,
+                    ':hash' => $hash,
+                ]);
+            }
+            $this->pdo->query('COMMIT');
+        } catch (\Throwable $e) {
+            $this->pdo->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    public function updateGCashQR(string $uploadedTmpPath, string $targetQrPath): bool
+    {
+        $dir = dirname($targetQrPath);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return false;
+        }
+        return move_uploaded_file($uploadedTmpPath, $targetQrPath);
+    }
+
+    public function viewReports(string $date): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM public.fn_daily_sales(:p_date)');
+        $stmt->execute([':p_date' => $date]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function backupDatabase(string $outputFilePath): int
+    {
+        $cmd = sprintf('pg_dump -d orderly > %s 2>&1', escapeshellarg($outputFilePath));
+        exec($cmd, $output, $exitCode);
+        return $exitCode;
+    }
+
+    public function restoreDatabase(string $sqlFilePath): int
+    {
+        $cmd = sprintf('psql -d orderly -f %s 2>&1', escapeshellarg($sqlFilePath));
+        exec($cmd, $output, $exitCode);
+        return $exitCode;
+    }
+}
+?>

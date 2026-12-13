@@ -4,7 +4,7 @@ $host = "127.0.0.1";
 $port = "5432";
 $dbname = "orderly";
 $user = "postgres";
-$password = "1234";
+$password = "3205";
 
 $dsn = "pgsql:host=$host;port=$port;dbname=$dbname";
 

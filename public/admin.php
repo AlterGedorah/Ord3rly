@@ -13,7 +13,7 @@ require_once __DIR__ . '/../models/MenuItem.php';
 use Ord3rly\Models\Admin;
 
 /** @var PDO $pdo */
-$authUser = require_role('admin');          // cashiers get a 403, signed-out visitors go to login.php
+$authUser = require_role('admin');
 $admin = make_admin($pdo, $authUser);
 
 $message = null;
@@ -107,17 +107,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $admin->deleteMenuItem($itemId);
             $result['message'] = 'Menu item removed.';
         } elseif ($action === 'backup_db') {
-            $script = escapeshellarg('/data/data/com.termux/files/home/Ord3rly/backup.sh');
-            $cmd = "/data/data/com.termux/files/usr/bin/bash {$script} backup 2>&1";
+            $script = '/data/data/com.termux/files/home/Ord3rly/backup.sh';
+            // shortcut: synchronous CLI call; move to a background job if DB dumps get large
+            $cmd = '/data/data/com.termux/files/usr/bin/bash ' . escapeshellarg($script) . ' backup 2>&1';
             $output = [];
             $exitCode = 0;
             exec($cmd, $output, $exitCode);
 
             if ($exitCode !== 0) {
-                $error = implode("\n", $output) ?: 'Backup failed.';
-            } else {
-                $backupFile = trim((string) end($output));
+                throw new \RuntimeException(implode("\n", $output) ?: 'Backup failed.');
             }
+            $result['message'] = 'Backup saved: ' . basename(trim((string) end($output)));
+        } elseif ($action === 'restore_db') {
+            $file = basename((string) ($_POST['backup_file'] ?? ''));
+            if ($file === '') {
+                throw new \InvalidArgumentException('Missing backup file.');
+            }
+            $script = '/data/data/com.termux/files/home/Ord3rly/backup.sh';
+            // shortcut: synchronous restore; run manually via CLI if database size grows
+            $cmd = '/data/data/com.termux/files/usr/bin/bash ' . escapeshellarg($script) . ' restore ' . escapeshellarg($file) . ' 2>&1';
+            $output = [];
+            $exitCode = 0;
+            exec($cmd, $output, $exitCode);
+
+            if ($exitCode !== 0) {
+                throw new \RuntimeException(implode("\n", $output) ?: 'Restore failed.');
+            }
+            $result['message'] = 'Restored backup: ' . $file;
         } else {
             throw new \InvalidArgumentException('Unknown action.');
         }
@@ -139,6 +155,9 @@ $itemCounts = [];
 foreach ($menuItems as $row) {
     $itemCounts[(int) $row['category_id']] = ($itemCounts[(int) $row['category_id']] ?? 0) + 1;
 }
+$backupDir = '/data/data/com.termux/files/home/ord3rly_backups';
+$backupFiles = is_dir($backupDir) ? glob($backupDir . '/*.sql') : [];
+rsort($backupFiles);
 ?>
 <?php
 $pageTitle = 'Ord3rly — Menu & Admin';
@@ -348,31 +367,40 @@ require __DIR__ . '/partials/header.php';
         </table>
     </div>
     
-    <div class="card shadow-sm my-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Database Backup</h5>
-        </div>
-        <div class="card-body">
-            <?php if ($backupError !== null): ?>
-                <div class="alert alert-danger" role="alert">
-                    <?= htmlspecialchars($backupError, ENT_QUOTES, 'UTF-8') ?>
-                </div>
-            <?php elseif ($backupFile !== null): ?>
-                <div class="alert alert-success" role="alert">
-                    Backup saved: <code><?= htmlspecialchars($backupFile, ENT_QUOTES, 'UTF-8') ?></code>
-                </div>
-            <?php endif; ?>
+    <div class="card set-card my-4">
+        <h3>Database Backups</h3>
+        <p class="text-muted small mb-3">
+            Create, list, or restore on-demand PostgreSQL <code>.sql</code> backups.
+        </p>
 
-            <p class="text-muted small mb-3">
-                Create an on-demand PostgreSQL backup file (<code>.sql</code>) for manual archiving or external storage.
-            </p>
+        <form method="post" class="mb-3">
+            <?= csrf_field() ?>
+            <button type="submit" name="action" value="backup_db" class="btn btn-primary btn-sm">Run Backup</button>
+        </form>
 
-            <form method="post" class="d-inline">
-                <button type="submit" name="action" value="backup_db" class="btn btn-primary">
-                    Run Backup
-                </button>
-            </form>
-        </div>
+        <?php if ($backupFiles): ?>
+            <table class="table table-sm mb-0">
+                <tbody>
+                        <?php foreach ($backupFiles as $path):
+                            $fname = basename($path); ?>
+                        <tr>
+                            <td><code><?= e($fname) ?></code></td>
+                            <td class="text-end">
+                                <form method="post" class="d-inline"
+                                    onsubmit="return confirm('Restore <?= e($fname) ?>? This overwrites current DB data.');">
+                                            <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="restore_db">
+                                    <input type="hidden" name="backup_file" value="<?= e($fname) ?>">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Restore</button>
+                                </form>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php else: ?>
+            <p class="text-muted small mb-0">No backup files found.</p>
+        <?php endif; ?>
     </div>
 </div>
 

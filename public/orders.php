@@ -13,38 +13,90 @@ use Ord3rly\Models\Cashier;
 $authUser = require_login();                 // redirects to login.php when signed out
 $cashier = make_cashier($pdo, $authUser);    // acting user comes from the session
 
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
+
     try {
         $orderId = (int) ($_POST['order_id'] ?? 0);
-        if (($_POST['action'] ?? '') === 'cancel_order') {
-            if ($orderId <= 0) {
-                throw new \InvalidArgumentException('Invalid order ID.');
-            }
+        $action = (string) ($_POST['action'] ?? '');
 
-            $order = \Ord3rly\Models\Order::find($pdo, $orderId);
-            if ($order === null) {
-                throw new \InvalidArgumentException("Order #{$orderId} not found.");
-            }
+        // Resolve the logged-in user ID.
+        $rawUserId = is_array($authUser)
+            ? ($authUser['user_id'] ?? $authUser['id'] ?? null)
+            : (is_object($authUser)
+                ? ($authUser->userId ?? $authUser->user_id ?? $authUser->id ?? null)
+                : null);
 
-            $rawUserId = is_array($authUser)
-                ? ($authUser['user_id'] ?? $authUser['id'] ?? null)
-                : (is_object($authUser) ? ($authUser->userId ?? $authUser->user_id ?? $authUser->id ?? null) : null);
-            $userId = (int) ($rawUserId ?? $_SESSION['user_id'] ?? 0);
-            if ($userId <= 0) {
-                throw new \RuntimeException('Missing user ID.');
-            }
+        $userId = (int) ($rawUserId ?? $_SESSION['user_id'] ?? 0);
 
-            $rawReason = trim((string) ($_POST['cancel_reason'] ?? ''));
-            $reason = $rawReason !== '' ? $rawReason : null;
-            $order->cancel($userId, $reason);
+        if ($userId <= 0) {
+            throw new RuntimeException('Missing user ID.');
         }
+
+        if ($orderId <= 0) {
+            throw new InvalidArgumentException('Invalid order ID.');
+        }
+
+        // Find the order.
+        $order = \Ord3rly\Models\Order::find($pdo, $orderId);
+
+        if ($order === null) {
+            throw new InvalidArgumentException(
+                "Order #{$orderId} not found."
+            );
+        }
+
+        // CANCEL ORDER
+        if ($action === 'cancel_order') {
+
+            $rawReason = trim(
+                (string) ($_POST['cancel_reason'] ?? '')
+            );
+
+            $reason = $rawReason !== '' ? $rawReason : null;
+
+            $order->cancel($userId, $reason);
+
+        }
+
+        // UPDATE ORDER STATUS
+        elseif (isset($_POST['status'])) {
+
+            $nextStatus = trim((string) $_POST['status']);
+
+            // Only allow valid forward transitions.
+            $allowedTransitions = [
+                'pending' => 'preparing',
+                'preparing' => 'ready',
+                'ready' => 'served',
+            ];
+
+            $currentStatus = $order->getStatus();
+
+            $expectedStatus = $allowedTransitions[$currentStatus] ?? null;
+
+            if ($expectedStatus === null || $nextStatus !== $expectedStatus) {
+                throw new DomainException(
+                    'Invalid order status transition.'
+                );
+            }
+
+            // Call the existing Order model method.
+            $order->setStatus($nextStatus, $userId);
+
+        } else {
+            throw new InvalidArgumentException('Invalid order action.');
+        }
+
     } catch (\Throwable $e) {
         $_SESSION['order_error'] = friendly_error($e);
     }
+
     header('Location: orders.php');
     exit;
 }
+
 
 $error = $_SESSION['order_error'] ?? null;
 unset($_SESSION['order_error']);

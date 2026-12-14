@@ -1,0 +1,58 @@
+/* 1. Base safety fixes (all sizes) */
+.queue { grid-template-columns: repeat(auto-fill, minmax(min(335px, 100%), 1fr)); }
+.pos { overflow: hidden; }
+.lock { align-items: flex-start; }
+.lock-card { margin: auto 0; }
+
+/* 2. Touch devices */
+@media (pointer: coarse) {
+  .form-control, .form-select, .line .form-control { font-size: 16px; }
+  .btn-sm { min-height: 44px; }
+  .btn-icon.btn-sm { width: 44px; }
+}
+
+/* 3. Tablets and phones (ticket is a drawer) */
+@media screen and (max-width: 991.98px) {
+  .pos-scroll { padding-bottom: 5.5rem; }
+  .pos-menu > .alert { max-height: 40dvh; overflow-y: auto; flex: none; }
+}
+
+/* 4. Swipeable categories */
+@media screen and (max-width: 767.98px), screen and (max-height: 600px) {
+  .cat-strip { display: flex; flex: none; overflow-x: auto; scrollbar-width: none; }
+  .cat-btn { flex: 0 0 auto; min-width: 88px; min-height: 56px; }
+}
+
+/* 5. Phones: bottom navigation */
+@media screen and (max-width: 575.98px) {
+  #app { flex-direction: column; }
+  #view { order: 1; }
+  .rail { order: 2; width: 100%; flex-direction: row; align-items: center; border-right: 0; border-top: 1px solid var(--cp-line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .rail > div:first-child { flex: 1; min-width: 0; }
+  .rail-brand, .rail-foot .who { display: none; }
+  .rail-nav { flex-direction: row; padding: .35rem; }
+  .rail-link { flex: 1; min-height: 48px; }
+  .rail-foot { border-top: 0; padding: .35rem; }
+  .menu-grid { grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr)); gap: .6rem; }
+  .toolbar .btn-filter span { display: none; }
+  .page-head .seg { max-width: 100%; }
+  .page form input[type=date] { width: 100% !important; }
+}
+
+/* 6. Short screens (landscape phones, small laptops) */
+@media screen and (max-height: 640px) {
+  .ticket { overflow-y: auto; }
+  .ticket-lines { flex: none; min-height: 110px; overflow: visible; }
+  .ticket-head, .ticket-foot { flex: none; }
+  .keypad .btn { min-height: 48px; }
+  .pin-dots { margin: .6rem 0; }
+}
+
+/* 7. Landscape phones: compact side rail */
+@media screen and (min-width: 576px) and (max-height: 500px) {
+  .rail { overflow-y: auto; }
+  .rail-brand, .rail-foot .who { display: none; }
+  .rail-nav { padding: .35rem .75rem; gap: .15rem; }
+  .rail-link { min-height: 44px; }
+  .rail-foot { padding: .35rem .75rem; }
+}

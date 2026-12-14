@@ -63,10 +63,13 @@ final class Ticket
                 $note = (string) ($item['note'] ?? '');
             }
 
-            $left = "{$name} x{$qty}";
-            $out .= ($sub !== '' ? $this->alignLeftRight($left, $sub) : $this->padRight($left)) . "\n";
-            if (trim($note) !== '') {
-                $out .= $this->padRight('  * ' . trim($note)) . "\n";
+            $itemLines = $this->formatTicketItemLines($name, $qty, $sub);
+            foreach ($itemLines as $line) {
+                $out .= $line . "\n";
+            }
+
+            foreach ($this->formatTicketNoteLines($note) as $noteLine) {
+                $out .= $noteLine . "\n";
             }
         }
 
@@ -167,5 +170,40 @@ final class Ticket
         $spaces = max(1, self::WIDTH - mb_strlen($leftCut) - $rightLen);
         return $leftCut . str_repeat(' ', $spaces) . $right;
     }
+
+    private function formatTicketItemLines(string $name, int $qty, string $subtotal): array
+    {
+        $qtyTag = ' x' . max(1, $qty);
+        $cleanName = trim($name);
+        $firstLineBudget = max(8, self::WIDTH - strlen($qtyTag) - ($subtotal !== '' ? (strlen($subtotal) + 1) : 0));
+        $wrapped = explode("\n", wordwrap($cleanName, $firstLineBudget, "\n", true));
+
+        $lines = [];
+        $firstLeft = ($wrapped[0] ?? '') . $qtyTag;
+        $lines[] = $subtotal !== ''
+            ? $this->alignLeftRight($firstLeft, $subtotal)
+            : $this->padRight($firstLeft);
+
+        $restName = trim(implode(' ', array_slice($wrapped, 1)));
+        if ($restName !== '') {
+            foreach (explode("\n", wordwrap($restName, self::WIDTH - 2, "\n", true)) as $extraLine) {
+                $lines[] = $this->padRight('  ' . $extraLine);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function formatTicketNoteLines(string $note): array
+    {
+        $clean = trim($note);
+        if ($clean === '') {
+            return [];
+        }
+        $wrapped = explode("\n", wordwrap('  * ' . $clean, self::WIDTH, "\n", true));
+        return array_map(fn(string $line): string => $this->padRight($line), $wrapped);
+    }
 }
-?>

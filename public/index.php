@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     orderNo: $order->getOrderNo(),
                     orderTime: $order->getCreatedAt(),
                     cashier: $cashier->getFullName(),
-                    orderItems: $order->getItems(),
+                    orderItems: $order->getItems(), 
                     totalAmount: $order->getTotalAmount(),
                     payment: $payment
                 );

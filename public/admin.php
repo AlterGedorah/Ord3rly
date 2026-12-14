@@ -106,6 +106,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $admin->deleteMenuItem($itemId);
             $result['message'] = 'Menu item removed.';
+        } elseif ($action === 'backup_db') {
+            $script = escapeshellarg('/data/data/com.termux/files/home/Ord3rly/backup.sh');
+            $cmd = "/data/data/com.termux/files/usr/bin/bash {$script} backup 2>&1";
+            $output = [];
+            $exitCode = 0;
+            exec($cmd, $output, $exitCode);
+
+            if ($exitCode !== 0) {
+                $error = implode("\n", $output) ?: 'Backup failed.';
+            } else {
+                $backupFile = trim((string) end($output));
+            }
         } else {
             throw new \InvalidArgumentException('Unknown action.');
         }
@@ -218,15 +230,18 @@ require __DIR__ . '/partials/header.php';
                                     <input type="hidden" name="action" value="update_category">
                                     <input type="hidden" name="category_id" value="<?= $cid ?>">
                                     <label class="form-label d-block">Category name
-                                        <input class="form-control" type="text" name="category_name" maxlength="40" value="<?= e((string) $cat['name']) ?>" required>
+                                        <input class="form-control" type="text" name="category_name" maxlength="40"
+                                            value="<?= e((string) $cat['name']) ?>" required>
                                     </label>
                                     <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
                                 </form>
-                                <form method="post" onsubmit="return confirm('Delete this category? It must have no menu items.');">
+                                <form method="post"
+                                    onsubmit="return confirm('Delete this category? It must have no menu items.');">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete_category">
                                     <input type="hidden" name="category_id" value="<?= $cid ?>">
-                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa-solid fa-trash me-1"></i>Delete category</button>
+                                    <button class="btn btn-light btn-sm" type="submit"><i
+                                            class="fa-solid fa-trash me-1"></i>Delete category</button>
                                 </form>
                             </details>
                         </td>
@@ -271,7 +286,8 @@ require __DIR__ . '/partials/header.php';
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="toggle_item">
                                 <input type="hidden" name="item_id" value="<?= $iid ?>">
-                                <button class="chip <?= $isAvail ? 'chip-ok' : 'chip-bad' ?>" type="submit" style="border:0;cursor:pointer" title="Click to switch">
+                                <button class="chip <?= $isAvail ? 'chip-ok' : 'chip-bad' ?>" type="submit"
+                                    style="border:0;cursor:pointer" title="Click to switch">
                                     <?= $isAvail ? 'Available' : 'Unavailable' ?>
                                 </button>
                             </form>
@@ -293,17 +309,21 @@ require __DIR__ . '/partials/header.php';
                                         </select>
                                     </label>
                                     <label class="form-label d-block">Item name
-                                        <input class="form-control" type="text" name="item_name" maxlength="60" value="<?= e((string) $row['name']) ?>" required>
+                                        <input class="form-control" type="text" name="item_name" maxlength="60"
+                                            value="<?= e((string) $row['name']) ?>" required>
                                     </label>
                                     <label class="form-label d-block">Price (₱)
-                                        <input class="form-control" type="number" name="price" step="0.01" min="0.01" value="<?= e(number_format((float) $row['price'], 2, '.', '')) ?>" required>
+                                        <input class="form-control" type="number" name="price" step="0.01" min="0.01"
+                                            value="<?= e(number_format((float) $row['price'], 2, '.', '')) ?>" required>
                                     </label>
                                     <label class="d-flex align-items-center gap-2 mb-1">
-                                        <input class="form-check-input mt-0" type="checkbox" name="is_made_to_order" value="1" <?= $isMtoRow ? 'checked' : '' ?>>
+                                        <input class="form-check-input mt-0" type="checkbox" name="is_made_to_order"
+                                            value="1" <?= $isMtoRow ? 'checked' : '' ?>>
                                         Made-to-Order item
                                     </label>
                                     <label class="d-flex align-items-center gap-2 mb-2">
-                                        <input class="form-check-input mt-0" type="checkbox" name="is_available" value="1" <?= $isAvail ? 'checked' : '' ?>>
+                                        <input class="form-check-input mt-0" type="checkbox" name="is_available" value="1"
+                                            <?= $isAvail ? 'checked' : '' ?>>
                                         Available on the POS
                                     </label>
                                     <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
@@ -312,7 +332,8 @@ require __DIR__ . '/partials/header.php';
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete_item">
                                     <input type="hidden" name="item_id" value="<?= $iid ?>">
-                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa-solid fa-trash me-1"></i>Remove item</button>
+                                    <button class="btn btn-light btn-sm" type="submit"><i
+                                            class="fa-solid fa-trash me-1"></i>Remove item</button>
                                 </form>
                             </details>
                         </td>
@@ -325,6 +346,33 @@ require __DIR__ . '/partials/header.php';
                 <?php endif; ?>
             </tbody>
         </table>
+    </div>
+    
+    <div class="card shadow-sm my-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Database Backup</h5>
+        </div>
+        <div class="card-body">
+            <?php if ($backupError !== null): ?>
+                <div class="alert alert-danger" role="alert">
+                    <?= htmlspecialchars($backupError, ENT_QUOTES, 'UTF-8') ?>
+                </div>
+            <?php elseif ($backupFile !== null): ?>
+                <div class="alert alert-success" role="alert">
+                    Backup saved: <code><?= htmlspecialchars($backupFile, ENT_QUOTES, 'UTF-8') ?></code>
+                </div>
+            <?php endif; ?>
+
+            <p class="text-muted small mb-3">
+                Create an on-demand PostgreSQL backup file (<code>.sql</code>) for manual archiving or external storage.
+            </p>
+
+            <form method="post" class="d-inline">
+                <button type="submit" name="action" value="backup_db" class="btn btn-primary">
+                    Run Backup
+                </button>
+            </form>
+        </div>
     </div>
 </div>
 

@@ -2658,7 +2658,12 @@ REVOKE ALL ON FUNCTION public.trg_fn_order_total() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION public.trg_fn_payment() FROM PUBLIC;
 
+ALTER TABLE public.orders
+    DROP CONSTRAINT orders_check;
 
+ALTER TABLE public.orders
+    ADD CONSTRAINT orders_check
+    CHECK (status <> 'cancelled' OR cancel_reason IS NULL OR btrim(cancel_reason) <> '');
 -- Completed on 2026-12-14 01:43:16
 
 --

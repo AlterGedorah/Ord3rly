@@ -103,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$categories = $pdo->query('SELECT category_id, name FROM public.categories ORDER BY category_id')->fetchAll(PDO::FETCH_ASSOC);
+$categories = $pdo->query('SELECT category_id, name FROM public.categories WHERE NOT is_deleted ORDER BY category_id')->fetchAll(PDO::FETCH_ASSOC);
 $railCount = count($cashier->getActiveOrders());
 $pageTitle = 'Ord3rly POS';
 $active = 'pos';

@@ -2658,151 +2658,46 @@ REVOKE ALL ON FUNCTION public.trg_fn_order_total() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION public.trg_fn_payment() FROM PUBLIC;
 
-ALTER TABLE public.orders
-    DROP CONSTRAINT orders_check;
+ALTER TABLE public.categories ADD COLUMN IF NOT EXISTS is_deleted boolean NOT NULL DEFAULT false;
 
-ALTER TABLE public.orders
-    ADD CONSTRAINT orders_check
-    CHECK (status <> 'cancelled' OR cancel_reason IS NULL OR btrim(cancel_reason) <> '');
+CREATE OR REPLACE PROCEDURE public.sp_delete_category(IN p_user_id integer, IN p_category_id integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    PERFORM fn_set_actor(p_user_id, true);
+    IF NOT EXISTS (SELECT 1 FROM categories WHERE category_id = p_category_id AND NOT is_deleted) THEN
+        RAISE EXCEPTION 'Category % not found', p_category_id;
+    END IF;
 
+    UPDATE menu_items SET is_deleted = true, is_available = false
+    WHERE category_id = p_category_id
+      AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.item_id = menu_items.item_id);
+    DELETE FROM menu_items
+    WHERE category_id = p_category_id
+      AND NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.item_id = menu_items.item_id);
 
-BEGIN;
+    IF EXISTS (SELECT 1 FROM menu_items WHERE category_id = p_category_id) THEN
+        UPDATE categories
+           SET is_deleted = true,
+               name = left(name, 20) || ' [deleted ' || category_id || ']'
+         WHERE category_id = p_category_id;
+    ELSE
+        DELETE FROM categories WHERE category_id = p_category_id;
+    END IF;
+END $$;
 
--- 1. Allow the same item name in different categories.
-ALTER TABLE public.menu_items
-DROP CONSTRAINT IF EXISTS menu_items_name_key;
-
-ALTER TABLE public.menu_items
-ADD CONSTRAINT menu_items_category_name_key
-UNIQUE (category_id, name);
-
--- 2. Insert all categories.
-INSERT INTO public.categories (name)
-VALUES
-    ('Kasalo Meal'),
-    ('Pansit'),
-    ('Rice Meal w/ Egg'),
-    ('Rice Meal'),
-    ('Ice Coolers'),
-    ('Double Treat'),
-    ('Add-ons'),
-    ('Milk Drinks'),
-    ('Fruit Soda'),
-    ('Fruit Tea'),
-    ('Iced Coffee')
-ON CONFLICT (name) DO NOTHING;
-
--- 3. Insert menu items and prices.
-INSERT INTO public.menu_items
-    (category_id, name, price)
-SELECT
-    c.category_id,
-    v.item_name,
-    v.price
-FROM (
-    VALUES
-    -- KASALO MEAL
-    ('Kasalo Meal', 'Longganisa', 85.00),
-    ('Kasalo Meal', 'Hotdog', 85.00),
-    ('Kasalo Meal', 'Burger Steak', 95.00),
-    ('Kasalo Meal', 'Footlong', 100.00),
-    ('Kasalo Meal', 'Embutido', 100.00),
-
-    -- PANSIT
-    ('Pansit', 'Lomi', 65.00),
-    ('Pansit', 'Bihon', 65.00),
-    ('Pansit', 'Chami', 65.00),
-    ('Pansit', 'Miki Bihon', 65.00),
-
-    -- RICE MEAL W/ EGG
-    ('Rice Meal w/ Egg', 'Corned Beef', 60.00),
-    ('Rice Meal w/ Egg', 'Embutido', 55.00),
-    ('Rice Meal w/ Egg', 'Longganisa', 60.00),
-    ('Rice Meal w/ Egg', 'Footlong', 55.00),
-    ('Rice Meal w/ Egg', 'Burger Steak', 65.00),
-    ('Rice Meal w/ Egg', 'Tocino', 65.00),
-    ('Rice Meal w/ Egg', 'Tapa', 65.00),
-    ('Rice Meal w/ Egg', 'Sisig', 70.00),
-
-    -- RICE MEAL
-    ('Rice Meal', 'Hotdog', 60.00),
-    ('Rice Meal', 'Porkchop', 75.00),
-    ('Rice Meal', 'Liempo', 85.00),
-    ('Rice Meal', 'Hungarian Sausage', 80.00),
-
-    -- ICE COOLERS
-    ('Ice Coolers', 'Banana', 39.00),
-    ('Ice Coolers', 'Sweet Corn', 39.00),
-    ('Ice Coolers', 'Coffee', 40.00),
-
-    -- DOUBLE TREAT
-    ('Double Treat', 'Embutido | Longganisa', 70.00),
-    ('Double Treat', 'Embutido | Burger Steak', 70.00),
-    ('Double Treat', 'Corned Beef | Longganisa', 70.00),
-    ('Double Treat', 'Corned Beef | Burger Steak', 70.00),
-    ('Double Treat', 'Footlong | Longganisa', 70.00),
-    ('Double Treat', 'Footlong | Burger Steak', 70.00),
-    ('Double Treat', 'Tocino | Longganisa', 80.00),
-    ('Double Treat', 'Tapa | Longganisa', 85.00),
-    ('Double Treat', 'Tocino | Burger Steak', 85.00),
-    ('Double Treat', 'Embutido | Footlong', 80.00),
-    ('Double Treat', 'Tapa | Burger Steak', 85.00),
-
-    -- ADD-ONS
-    ('Add-ons', 'Egg', 15.00),
-    ('Add-ons', 'Takeout', 5.00),
-
-    -- MILK DRINKS
-    ('Milk Drinks', 'Strawberry Milk Drink', 60.00),
-    ('Milk Drinks', 'Blueberry Milk Drink', 60.00),
-
-    -- FRUIT SODA
-    ('Fruit Soda', '16 oz - Strawberry', 35.00),
-    ('Fruit Soda', '16 oz - Blueberry', 35.00),
-    ('Fruit Soda', '16 oz - Honey Peach', 35.00),
-    ('Fruit Soda', '16 oz - Passion Fruit', 35.00),
-    ('Fruit Soda', '16 oz - Green Apple', 35.00),
-    ('Fruit Soda', '16 oz - Lemon', 35.00),
-    ('Fruit Soda', '16 oz - Lychee', 35.00),
-    ('Fruit Soda', '22 oz - Strawberry', 50.00),
-    ('Fruit Soda', '22 oz - Blueberry', 50.00),
-    ('Fruit Soda', '22 oz - Honey Peach', 50.00),
-    ('Fruit Soda', '22 oz - Passion Fruit', 50.00),
-    ('Fruit Soda', '22 oz - Green Apple', 50.00),
-    ('Fruit Soda', '22 oz - Lemon', 50.00),
-    ('Fruit Soda', '22 oz - Lychee', 50.00),
-
-    -- FRUIT TEA
-    ('Fruit Tea', '16 oz - Strawberry', 35.00),
-    ('Fruit Tea', '16 oz - Blueberry', 35.00),
-    ('Fruit Tea', '16 oz - Honey Peach', 35.00),
-    ('Fruit Tea', '16 oz - Passion Fruit', 35.00),
-    ('Fruit Tea', '16 oz - Green Apple', 35.00),
-    ('Fruit Tea', '16 oz - Lemon', 35.00),
-    ('Fruit Tea', '16 oz - Lychee', 35.00),
-    ('Fruit Tea', '22 oz - Strawberry', 45.00),
-    ('Fruit Tea', '22 oz - Blueberry', 45.00),
-    ('Fruit Tea', '22 oz - Honey Peach', 45.00),
-    ('Fruit Tea', '22 oz - Passion Fruit', 45.00),
-    ('Fruit Tea', '22 oz - Green Apple', 45.00),
-    ('Fruit Tea', '22 oz - Lemon', 45.00),
-    ('Fruit Tea', '22 oz - Lychee', 45.00),
-
-    -- ICED COFFEE
-    ('Iced Coffee', 'Senti (16 oz.)', 40.00),
-    ('Iced Coffee', 'Venti (22 oz.)', 70.00)
-
-) AS v(category_name, item_name, price)
-JOIN public.categories c
-    ON c.name = v.category_name
-
-ON CONFLICT (category_id, name)
-DO UPDATE SET
-    price = EXCLUDED.price,
-    is_available = TRUE,
-    is_deleted = FALSE;
-
-COMMIT;
+CREATE OR REPLACE FUNCTION public.fn_menu(p_category_id integer DEFAULT NULL::integer, p_available_only boolean DEFAULT true) RETURNS TABLE(item_id integer, category_id integer, category character varying, name character varying, price numeric, is_available boolean, is_made_to_order boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+    SELECT m.item_id, c.category_id, c.name, m.name, m.price, m.is_available, m.is_made_to_order
+    FROM menu_items m JOIN categories c USING (category_id)
+    WHERE NOT m.is_deleted AND NOT c.is_deleted
+      AND (p_category_id IS NULL OR m.category_id = p_category_id)
+      AND (NOT p_available_only OR m.is_available)
+    ORDER BY c.name, m.name;
+$$;
 
 -- Completed on 2026-12-14 01:43:16
 

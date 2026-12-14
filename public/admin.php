@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new \InvalidArgumentException('Unknown category.');
             }
             $admin->deleteCategory($categoryId);
-            $result['message'] = 'Category deleted.';
+            $result['message'] = 'Category and its menu items deleted.';
         } elseif ($action === 'add_item') {
             $categoryId = (int) ($_POST['category_id'] ?? 0);
             $itemName = trim((string) ($_POST['item_name'] ?? ''));
@@ -149,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $message = $flash['message'] ?? null;
 $error = $flash['error'] ?? null;
 $truthy = static fn(mixed $v): bool => $v === true || $v === 't' || $v === 1 || $v === '1';
-$categories = $pdo->query('SELECT category_id, name FROM public.categories ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+$categories = $pdo->query('SELECT category_id, name FROM public.categories WHERE NOT is_deleted ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
 $menuItems = $pdo->query('SELECT * FROM public.fn_menu(NULL, false)')->fetchAll(PDO::FETCH_ASSOC);
 $itemCounts = [];
 foreach ($menuItems as $row) {
@@ -254,8 +254,7 @@ require __DIR__ . '/partials/header.php';
                                     </label>
                                     <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
                                 </form>
-                                <form method="post"
-                                    onsubmit="return confirm('Delete this category? It must have no menu items.');">
+                                <form method="post" onsubmit="return confirm('Delete this category and ALL of its menu items? This cannot be undone.');">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete_category">
                                     <input type="hidden" name="category_id" value="<?= $cid ?>">
@@ -277,6 +276,7 @@ require __DIR__ . '/partials/header.php';
 
     <div class="card set-card table-responsive">
         <h3>All Menu Items</h3>
+        <input id="itemSearch" type="search" class="form-control mb-3" placeholder="Search menu items by name or category…" autocomplete="off" aria-label="Search menu items">
         <table class="table table-hover mb-0">
             <thead>
                 <tr>
@@ -295,7 +295,7 @@ require __DIR__ . '/partials/header.php';
                     $isAvail = $truthy($row['is_available']);
                     $isMtoRow = $truthy($row['is_made_to_order']);
                     ?>
-                    <tr>
+                    <tr class="item-row" data-search="<?= e(mb_strtolower($row['name'] . ' ' . $row['category'])) ?>">
                         <td><?= e((string) $row['name']) ?></td>
                         <td><?= e((string) $row['category']) ?></td>
                         <td><?= peso($row['price']) ?></td>
@@ -362,7 +362,9 @@ require __DIR__ . '/partials/header.php';
                     <tr>
                         <td colspan="6" class="text-muted">No menu items yet.</td>
                     </tr>
-                <?php endif; ?>
+                <?php endif; ?> <tr id="noMatch" hidden>
+                    <td colspan="6" class="text-muted">No menu items match your search.</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -403,5 +405,24 @@ require __DIR__ . '/partials/header.php';
         <?php endif; ?>
     </div>
 </div>
+
+<script>
+    (() => {
+        const box = document.getElementById('itemSearch');
+        if (!box) return;
+        const rows = document.querySelectorAll('.item-row');
+        const none = document.getElementById('noMatch');
+        box.addEventListener('input', () => {
+            const q = box.value.trim().toLowerCase();
+            let shown = 0;
+            rows.forEach((r) => {
+                const hit = r.dataset.search.includes(q);
+                r.hidden = !hit;
+                if (hit) shown++;
+            });
+            none.hidden = shown !== 0 || rows.length === 0;
+        });
+    })();
+</script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

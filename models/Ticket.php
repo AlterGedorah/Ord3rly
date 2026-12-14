@@ -47,7 +47,9 @@ final class Ticket
         }
         $out .= $this->padRight('Order: #' . $orderNo) . "\n";
         $out .= $this->padRight('Cashier: ' . $cashier) . "\n";
-        $out .= $this->padRight('Time: ' . substr($orderTime, 0, 19)) . "\n";
+        // shortcut: uses current server clock if caller omits orderTime; pass DB timestamp when available
+        $displayTime = trim($orderTime) !== '' ? trim($orderTime) : date('Y-m-d H:i:s');
+        $out .= $this->padRight('Time: ' . substr($displayTime, 0, 19)) . "\n";
         $out .= str_repeat('-', self::WIDTH) . "\n";
 
         foreach ($orderItems as $item) {
@@ -78,9 +80,12 @@ final class Ticket
 
         if ($payment instanceof Payment) {
             $out .= $this->padRight('Pay: ' . strtoupper($payment->getMethod())) . "\n";
-            if ($payment->getMethod() === 'cash' && $payment->getCashGiven() !== null) {
-                $change = $payment->computeChange($totalAmount);
-                $out .= $this->alignLeftRight('Cash:', number_format($payment->getCashGiven(), 2)) . "\n";
+            if ($payment->getMethod() === 'cash') {
+                $cashGiven = $payment->getCashGiven() ?? 0.0;
+                $change = $payment->getCashGiven() !== null
+                    ? $payment->computeChange($totalAmount)
+                    : max(0.0, $cashGiven - $totalAmount);
+                $out .= $this->alignLeftRight('Cash:', number_format($cashGiven, 2)) . "\n";
                 $out .= $this->alignLeftRight('Change:', number_format($change, 2)) . "\n";
             } elseif ($payment->getMethod() === 'gcash' && $payment->getGcashRefNo() !== null) {
                 $out .= $this->padRight('Ref: ' . $payment->getGcashRefNo()) . "\n";
@@ -93,7 +98,6 @@ final class Ticket
 
         return $out;
     }
-
     public function print(int $userId = 1): bool
     {
         if ($this->rawbtUrl === '') {

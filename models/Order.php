@@ -123,6 +123,19 @@ final class Order
             if (!$orderId) {
                 $orderId = (int) $this->pdo->query("SELECT currval(pg_get_serial_sequence('orders', 'order_id'))")->fetchColumn();
             }
+            if ($orderId > 0 && (!$orderNo || !$this->createdAt)) {
+                $metaStmt = $this->pdo->prepare('SELECT order_no, created_at FROM orders WHERE order_id = :order_id');
+                $metaStmt->execute([':order_id' => $orderId]);
+                $metaRow = $metaStmt->fetch(PDO::FETCH_ASSOC);
+                if ($metaRow !== false) {
+                    if (!$orderNo && isset($metaRow['order_no'])) {
+                        $orderNo = $metaRow['order_no'];
+                    }
+                    if (!$this->createdAt && isset($metaRow['created_at'])) {
+                        $this->createdAt = (string) $metaRow['created_at'];
+                    }
+                }
+            }
             if (!$ticketId && $orderId > 0) {
                 $ticketStmt = $this->pdo->prepare('SELECT ticket_id FROM tickets WHERE order_id = :order_id ORDER BY ticket_id DESC LIMIT 1');
                 $ticketStmt->execute([':order_id' => $orderId]);

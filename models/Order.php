@@ -97,66 +97,56 @@ final class Order
 
         $payload = array_map(static fn(OrderItem $i): array => $i->toPayload(), $this->items);
         $jsonItems = json_encode($payload, JSON_THROW_ON_ERROR);
+        $cashGiven = $this->payment->getCashGiven();
+        $gcashRefNo = $this->payment->getGcashRefNo();
 
-        $this->pdo->query('BEGIN');
+        $orderId = null;
+        $orderNo = null;
+        $ticketId = null;
+
+        $this->pdo->beginTransaction();
         try {
             $stmt = $this->pdo->prepare(
                 'CALL public.sp_create_order(:cashier_id, CAST(:items AS jsonb), :method, :cash_given, :gcash_ref, :order_id, :order_no, :ticket_id)'
             );
-
-            $orderIdOut = null;
-            $orderNoOut = null;
-            $ticketIdOut = null;
-
             $stmt->bindValue(':cashier_id', $this->cashierId, PDO::PARAM_INT);
             $stmt->bindValue(':items', $jsonItems, PDO::PARAM_STR);
             $stmt->bindValue(':method', $this->payment->getMethod(), PDO::PARAM_STR);
-            $stmt->bindValue(
-                ':cash_given',
-                $this->payment->getCashGiven(),
-                $this->payment->getCashGiven() === null ? PDO::PARAM_NULL : PDO::PARAM_STR
-            );
-            $stmt->bindValue(
-                ':gcash_ref',
-                $this->payment->getGcashRefNo(),
-                $this->payment->getGcashRefNo() === null ? PDO::PARAM_NULL : PDO::PARAM_STR
-            );
-            $stmt->bindParam(':order_id', $orderIdOut, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 20);
-            $stmt->bindParam(':order_no', $orderNoOut, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 20);
-            $stmt->bindParam(':ticket_id', $ticketIdOut, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 20);
+            $stmt->bindValue(':cash_given', $cashGiven, $cashGiven === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindValue(':gcash_ref', $gcashRefNo, $gcashRefNo === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindParam(':order_id', $orderId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 20);
+            $stmt->bindParam(':order_no', $orderNo, PDO::PARAM_STR | PDO::PARAM_INPUT_OUTPUT, 64);
+            $stmt->bindParam(':ticket_id', $ticketId, PDO::PARAM_INT | PDO::PARAM_INPUT_OUTPUT, 20);
             $stmt->execute();
 
-            $this->pdo->query('COMMIT');
+            // Fallback only if pdo_pgsql leaves OUT params null after CALL:
+            if (!$orderId) {
+                $orderId = (int) $this->pdo->query("SELECT currval(pg_get_serial_sequence('orders', 'order_id'))")->fetchColumn();
+            }
+            if (!$ticketId && $orderId > 0) {
+                $ticketStmt = $this->pdo->prepare('SELECT ticket_id FROM tickets WHERE order_id = :order_id ORDER BY ticket_id DESC LIMIT 1');
+                $ticketStmt->execute([':order_id' => $orderId]);
+                $ticketId = (int) $ticketStmt->fetchColumn();
+            }
+
+            if ($orderId <= 0 || $ticketId <= 0) {
+                throw new \RuntimeException('Failed to resolve created order or ticket ID.');
+            }
+
+            $this->pdo->commit();
         } catch (\Throwable $e) {
-            $this->pdo->query('ROLLBACK');
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $e;
         }
 
-        $orderStmt = $this->pdo->query(
-            "SELECT order_id, order_no, created_at
-             FROM public.orders
-             WHERE order_date = ((now() AT TIME ZONE 'Asia/Manila')::date)
-             ORDER BY order_id DESC
-             LIMIT 1"
-        );
-        $latestOrder = $orderStmt->fetch(PDO::FETCH_ASSOC);
-
-        $this->orderId = $latestOrder ? (int) $latestOrder['order_id'] : (int) $orderIdOut;
-        $this->orderNo = $latestOrder ? (int) $latestOrder['order_no'] : (int) $orderNoOut;
-        $this->createdAt = $latestOrder ? (string) $latestOrder['created_at'] : date('Y-m-d H:i:s');
-        $this->totalAmount = $total;
-
-        $ticketStmt = $this->pdo->prepare(
-            'SELECT ticket_id FROM public.tickets WHERE order_id = :order_id ORDER BY ticket_id DESC LIMIT 1'
-        );
-        $ticketStmt->execute([':order_id' => $this->orderId]);
-        $latestTicketId = $ticketStmt->fetchColumn();
-        $resolvedTicketId = $latestTicketId !== false ? (int) $latestTicketId : (int) $ticketIdOut;
-
+        $this->orderId = $orderId;
+        $this->orderNo = (int) $orderNo;
         $this->tickets[] = new Ticket(
             pdo: $this->pdo,
-            ticketId: $resolvedTicketId,
-            orderId: $this->orderId,
+            ticketId: $ticketId,
+            orderId: $orderId,
             isReprint: false,
             printStatus: 'pending'
         );

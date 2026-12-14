@@ -25,3 +25,55 @@ a.staff-tile { text-decoration: none; }
 .auth-tabs a { flex: 1; text-align: center; padding: .55rem .5rem; border-radius: .6rem; font-weight: 700; color: var(--cp-muted, #7A6A60); text-decoration: none; }
 .auth-tabs a.on { background: var(--cp-surface); color: var(--cp-brand); box-shadow: 0 1px 4px rgba(59,40,32,.12); }
 .signup-form .form-label { font-weight: 600; }
+
+/* =====================================================
+   Sunset Orange (#F36B2E) theme
+   ===================================================== */
+:root, [data-bs-theme=light] {
+  --cp-brand: #F36B2E;
+  --cp-brand-hover: #DB5519;
+  --cp-brand-text: #C9470F;            /* darker shade for small text/links */
+  --cp-brand-soft: #FFEBDD;
+  --cp-brand-softer: #FFF6EF;
+  --cp-bg: #FFFAF6;
+
+  --bs-primary: #F36B2E;
+  --bs-primary-rgb: 243,107,46;
+  --bs-link-color: #C9470F;
+  --bs-link-hover-color: #A93509;
+  --bs-focus-ring-color: rgba(243,107,46,.25);
+}
+
+/* ---------- buttons ---------- */
+.btn-primary {
+  --bs-btn-active-bg: #C94A12; --bs-btn-active-border-color: #C94A12;
+  --bs-btn-disabled-bg: #F8CBA9; --bs-btn-disabled-border-color: #F8CBA9;
+  --bs-btn-focus-shadow-rgb: 243,107,46;
+}
+.btn-outline-primary {
+  --bs-btn-color: #C9470F; --bs-btn-border-color: #F7C79E;
+  --bs-btn-hover-color: #A93509; --bs-btn-focus-shadow-rgb: 243,107,46;
+}
+.btn-light:hover, .btn-soft:hover { border-color: #F7C79E; }
+.btn:focus-visible, .form-control:focus, .form-select:focus,
+.form-check-input:focus { box-shadow: 0 0 0 .25rem rgba(243,107,46,.2); }
+
+/* ---------- shadows, borders, tints ---------- */
+.rail-link.active { box-shadow: 0 4px 12px rgba(243,107,46,.28); }
+.dish-qty { box-shadow: 0 2px 6px rgba(243,107,46,.35); }
+.btn-save { box-shadow: 0 6px 16px rgba(243,107,46,.3); }
+.cart-fab { box-shadow: 0 10px 24px rgba(243,107,46,.35); }
+.dish:hover { border-color: #F7C79E; box-shadow: 0 6px 16px rgba(243,107,46,.1); }
+.cat-btn:hover { border-color: #F7C79E; }
+.qr-box { border-color: #F7C79E; }
+.empty .fa-solid { color: #F7C79E; }
+.pin-dots i { border-color: #F5CBA3; }
+.hours .col i { background: #FFCBA3; }
+.lock {
+  background: radial-gradient(1200px 600px at 20% -10%, #FFE4D2 0%, transparent 60%), var(--cp-bg);
+}
+
+/* ---------- text shades that need more contrast ---------- */
+.rail-badge { color: #B8430D; }
+.rail-link.active .rail-badge { color: #fff; }
+.staff-edit summary, .auth-tabs a.on { color: #C9470F; }    

@@ -96,8 +96,19 @@
         $('#cashp').hidden = method !== 'cash';
         $('#gcp').hidden = method !== 'gcash';
     }));
-    $$('[data-cash]').forEach((b) => b.addEventListener('click', () => { $('#cash').value = b.dataset.cash; totals(); }));
-    $('#cash').addEventListener('input', totals);
+    $$("[data-cash]").forEach((b) =>
+    b.addEventListener("click", () => {
+        if (b.dataset.cash === "") {
+        // Exact payment: automatically set cash given to order total
+        $("#cash").value = total().toFixed(2);
+        } else {
+
+        $("#cash").value = b.dataset.cash;
+        }
+
+        totals();
+    }),
+    );
 
     $('#clear').addEventListener('click', () => {
         if (cart.length && confirm('Clear this ticket?')) { cart = []; render(); }

@@ -59,9 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $method = (string) ($_POST['payment_method'] ?? 'cash');
             $cashGiven = null;
             if ($method === 'cash') {
-                // Empty "Cash given" means exact payment
-                $input = (string) ($_POST['cash_given'] ?? '');
-                $cashGiven = $input === '' ? round($total, 2) : (float) $input;
+                $input = trim((string) ($_POST['cash_given'] ?? '0'));
+                // shortcut: defaults empty cash_given to 0.0; change if empty input should mean exact change
+                $cashGiven = $input === '' ? 0.0 : (float) $input;
             }
             $gcashRef = $method === 'gcash' ? trim((string) ($_POST['gcash_ref'] ?? '')) : null;
 
@@ -144,7 +144,8 @@ $active = 'pos';
         </div>
 
         <div class="cat-strip">
-            <button class="cat-btn active" data-cat="all" type="button"><i class="fa-solid fa-utensils"></i><span>All</span></button>
+            <button class="cat-btn active" data-cat="all" type="button"><i
+                    class="fa-solid fa-utensils"></i><span>All</span></button>
             <?php foreach ($categories as $cat): ?>
                 <button class="cat-btn" data-cat="<?= (int) $cat['category_id'] ?>" type="button">
                     <i class="fa-solid fa-bowl-food"></i><span><?= htmlspecialchars($cat['name']) ?></span>
@@ -155,12 +156,9 @@ $active = 'pos';
         <div class="pos-scroll">
             <div class="menu-grid">
                 <?php foreach ($menuObjects as $item): ?>
-                    <button type="button" class="dish"
-                        data-id="<?= $item->getItemId() ?>"
-                        data-cat="<?= $item->getCategoryId() ?>"
-                        data-name="<?= htmlspecialchars($item->getName()) ?>"
-                        data-price="<?= $item->getPrice() ?>"
-                        data-mto="<?= $item->isMadeToOrder() ? 1 : 0 ?>">
+                    <button type="button" class="dish" data-id="<?= $item->getItemId() ?>"
+                        data-cat="<?= $item->getCategoryId() ?>" data-name="<?= htmlspecialchars($item->getName()) ?>"
+                        data-price="<?= $item->getPrice() ?>" data-mto="<?= $item->isMadeToOrder() ? 1 : 0 ?>">
                         <div>
                             <div class="dish-name"><?= htmlspecialchars($item->getName()) ?></div>
                             <div class="dish-meta">
@@ -194,7 +192,8 @@ $active = 'pos';
                 </div>
                 <div class="d-flex gap-2">
                     <button id="clear" class="btn btn-outline-danger btn-sm" type="button">Clear</button>
-                    <button id="closeT" class="btn btn-light btn-sm btn-icon d-lg-none" type="button" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+                    <button id="closeT" class="btn btn-light btn-sm btn-icon d-lg-none" type="button"
+                        aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>
 
@@ -202,13 +201,17 @@ $active = 'pos';
 
             <div class="ticket-foot">
                 <div class="pay-methods">
-                    <button class="btn active" data-method="Cash" type="button"><i class="fa-solid fa-money-bill-wave"></i>Cash</button>
-                    <button class="btn" data-method="GCash" type="button"><i class="fa-solid fa-qrcode"></i>GCash</button>
+                    <button class="btn active" data-method="Cash" type="button"><i
+                            class="fa-solid fa-money-bill-wave"></i>Cash</button>
+                    <button class="btn" data-method="GCash" type="button"><i
+                            class="fa-solid fa-qrcode"></i>GCash</button>
                 </div>
                 <div class="pay-panel" id="cashp">
                     <div class="d-flex align-items-center justify-content-between gap-2">
                         <label class="fw-semibold" for="cash">Cash given (₱)</label>
-                        <input id="cash" name="cash_given" type="number" step="0.01" min="0" class="form-control text-end fw-bold" style="max-width:132px" placeholder="Exact">
+                        <!-- Inside #cashp in public/index.php: -->
+                        <input id="cash" name="cash_given" type="number" step="0.01" min="0" value="0"
+                            class="form-control text-end fw-bold" style="max-width:132px" placeholder="0">
                     </div>
                     <div class="quick-cash">
                         <button class="btn btn-light" data-cash="" type="button">Exact</button>
@@ -219,15 +222,20 @@ $active = 'pos';
                     <div class="change-row"><span id="chlbl">Change</span><b class="num" id="change">₱0.00</b></div>
                 </div>
                 <div class="pay-panel" id="gcp" hidden>
-                    <label class="form-label mb-1" for="ref">GCash Reference # <span class="text-muted">(optional)</span></label> <input id="ref" name="gcash_ref" class="form-control" maxlength="30">
+                    <label class="form-label mb-1" for="ref">GCash Reference # <span
+                            class="text-muted">(optional)</span></label> <input id="ref" name="gcash_ref"
+                        class="form-control" maxlength="30">
                 </div>
-                <div class="total-row"><span class="lbl">Total Amount</span><span class="amt num" id="total">₱0.00</span></div>
-                <button id="save" class="btn btn-primary btn-save w-100" type="submit" disabled><i class="fa-solid fa-print"></i>Save &amp; Print</button>
+                <div class="total-row"><span class="lbl">Total Amount</span><span class="amt num"
+                        id="total">₱0.00</span></div>
+                <button id="save" class="btn btn-primary btn-save w-100" type="submit" disabled><i
+                        class="fa-solid fa-print"></i>Save &amp; Print</button>
             </div>
         </form>
     </aside>
 
-    <button class="btn btn-primary cart-fab" id="fab" type="button"><i class="fa-solid fa-cart-shopping"></i><span id="fab-t"></span></button>
+    <button class="btn btn-primary cart-fab" id="fab" type="button"><i class="fa-solid fa-cart-shopping"></i><span
+            id="fab-t"></span></button>
 </div>
 
 <script src="assets/js/pos.js"></script>

@@ -23,10 +23,10 @@ function auth_start(): void
     session_name('ord3rly_sid');
     session_set_cookie_params([
         'lifetime' => 0,
-        'path'     => '/',
+        'path' => '/',
         'httponly' => true,
         'samesite' => 'Lax',
-        'secure'   => !empty($_SERVER['HTTPS']),
+        'secure' => !empty($_SERVER['HTTPS']),
     ]);
     session_start();
 }
@@ -52,10 +52,10 @@ function auth_set(int $userId, string $username, string $fullName, string $role)
     auth_start();
     session_regenerate_id(true); // prevents session fixation
     $_SESSION['auth'] = [
-        'user_id'   => $userId,
-        'username'  => $username,
+        'user_id' => $userId,
+        'username' => $username,
         'full_name' => $fullName,
-        'role'      => $role,
+        'role' => $role,
     ];
     $_SESSION['auth_seen'] = time();
 }
@@ -67,10 +67,10 @@ function auth_clear(): void
     if (ini_get('session.use_cookies')) {
         $p = session_get_cookie_params();
         setcookie(session_name(), '', [
-            'expires'  => time() - 42000,
-            'path'     => $p['path'],
-            'domain'   => $p['domain'],
-            'secure'   => $p['secure'],
+            'expires' => time() - 42000,
+            'path' => $p['path'],
+            'domain' => $p['domain'],
+            'secure' => $p['secure'],
             'httponly' => $p['httponly'],
             'samesite' => 'Lax',
         ]);
@@ -182,4 +182,28 @@ function friendly_error(\Throwable $e): string
 function peso(float|string|null $n): string
 {
     return '₱' . number_format((float) $n, 2);
+}
+function refreshCurrentUser(PDO $pdo): ?array
+{
+    $userId = $_SESSION['user_id'] ?? null;
+    if (!$userId) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare('SELECT user_id, full_name, role, is_active FROM fn_get_user(:id)');
+    $stmt->execute([':id' => (int) $userId]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$user || empty($user['is_active'])) {
+        $_SESSION = [];
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
+        }
+        return null;
+    }
+
+    // Always use DB role rather than trusting the session copy
+    $_SESSION['role'] = $user['role'];
+    $_SESSION['full_name'] = $user['full_name'];
+    return $user;
 }

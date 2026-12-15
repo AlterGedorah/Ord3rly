@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/AlterGedorah/Ord3rly.git"
-BRANCH="main"
+BRANCH="prototype"
 APP_DIR="$HOME/Ord3rly"
 HTDOCS_DIR="$PREFIX/share/apache2/default-site/htdocs"
 HTTPD_CONF="$PREFIX/etc/apache2/httpd.conf"

@@ -13,7 +13,7 @@ require_once __DIR__ . '/../models/MenuItem.php';
 use Ord3rly\Models\Admin;
 
 /** @var PDO $pdo */
-$authUser = require_role('admin');          // cashiers get a 403, signed-out visitors go to login.php
+$authUser = require_role('admin');
 $admin = make_admin($pdo, $authUser);
 
 $message = null;
@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new \InvalidArgumentException('Unknown category.');
             }
             $admin->deleteCategory($categoryId);
-            $result['message'] = 'Category deleted.';
+            $result['message'] = 'Category and its menu items deleted.';
         } elseif ($action === 'add_item') {
             $categoryId = (int) ($_POST['category_id'] ?? 0);
             $itemName = trim((string) ($_POST['item_name'] ?? ''));
@@ -106,6 +106,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $admin->deleteMenuItem($itemId);
             $result['message'] = 'Menu item removed.';
+        } elseif ($action === 'backup_db') {
+            $script = '/data/data/com.termux/files/home/Ord3rly/backup.sh';
+            // shortcut: synchronous CLI call; move to a background job if DB dumps get large
+            $cmd = '/data/data/com.termux/files/usr/bin/bash ' . escapeshellarg($script) . ' backup 2>&1';
+            $output = [];
+            $exitCode = 0;
+            exec($cmd, $output, $exitCode);
+
+            if ($exitCode !== 0) {
+                throw new \RuntimeException(implode("\n", $output) ?: 'Backup failed.');
+            }
+            $result['message'] = 'Backup saved: ' . basename(trim((string) end($output)));
+        } elseif ($action === 'restore_db') {
+            $file = basename((string) ($_POST['backup_file'] ?? ''));
+            if ($file === '') {
+                throw new \InvalidArgumentException('Missing backup file.');
+            }
+            $script = '/data/data/com.termux/files/home/Ord3rly/backup.sh';
+            // shortcut: synchronous restore; run manually via CLI if database size grows
+            $cmd = '/data/data/com.termux/files/usr/bin/bash ' . escapeshellarg($script) . ' restore ' . escapeshellarg($file) . ' 2>&1';
+            $output = [];
+            $exitCode = 0;
+            exec($cmd, $output, $exitCode);
+
+            if ($exitCode !== 0) {
+                throw new \RuntimeException(implode("\n", $output) ?: 'Restore failed.');
+            }
+            $result['message'] = 'Restored backup: ' . $file;
         } else {
             throw new \InvalidArgumentException('Unknown action.');
         }
@@ -121,12 +149,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $message = $flash['message'] ?? null;
 $error = $flash['error'] ?? null;
 $truthy = static fn(mixed $v): bool => $v === true || $v === 't' || $v === 1 || $v === '1';
-$categories = $pdo->query('SELECT category_id, name FROM public.categories ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+$categories = $pdo->query('SELECT category_id, name FROM public.categories WHERE NOT is_deleted ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
 $menuItems = $pdo->query('SELECT * FROM public.fn_menu(NULL, false)')->fetchAll(PDO::FETCH_ASSOC);
 $itemCounts = [];
 foreach ($menuItems as $row) {
     $itemCounts[(int) $row['category_id']] = ($itemCounts[(int) $row['category_id']] ?? 0) + 1;
 }
+$backupDir = '/data/data/com.termux/files/home/ord3rly_backups';
+$backupFiles = is_dir($backupDir) ? glob($backupDir . '/*.sql') : [];
+rsort($backupFiles);
 ?>
 <?php
 $pageTitle = 'Ord3rly — Menu & Admin';
@@ -218,15 +249,17 @@ require __DIR__ . '/partials/header.php';
                                     <input type="hidden" name="action" value="update_category">
                                     <input type="hidden" name="category_id" value="<?= $cid ?>">
                                     <label class="form-label d-block">Category name
-                                        <input class="form-control" type="text" name="category_name" maxlength="40" value="<?= e((string) $cat['name']) ?>" required>
+                                        <input class="form-control" type="text" name="category_name" maxlength="40"
+                                            value="<?= e((string) $cat['name']) ?>" required>
                                     </label>
                                     <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
                                 </form>
-                                <form method="post" onsubmit="return confirm('Delete this category? It must have no menu items.');">
+                                <form method="post" onsubmit="return confirm('Delete this category and ALL of its menu items? This cannot be undone.');">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete_category">
                                     <input type="hidden" name="category_id" value="<?= $cid ?>">
-                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa-solid fa-trash me-1"></i>Delete category</button>
+                                    <button class="btn btn-light btn-sm" type="submit"><i
+                                            class="fa-solid fa-trash me-1"></i>Delete category</button>
                                 </form>
                             </details>
                         </td>
@@ -243,6 +276,7 @@ require __DIR__ . '/partials/header.php';
 
     <div class="card set-card table-responsive">
         <h3>All Menu Items</h3>
+        <input id="itemSearch" type="search" class="form-control mb-3" placeholder="Search menu items by name or category…" autocomplete="off" aria-label="Search menu items">
         <table class="table table-hover mb-0">
             <thead>
                 <tr>
@@ -261,7 +295,7 @@ require __DIR__ . '/partials/header.php';
                     $isAvail = $truthy($row['is_available']);
                     $isMtoRow = $truthy($row['is_made_to_order']);
                     ?>
-                    <tr>
+                    <tr class="item-row" data-search="<?= e(mb_strtolower($row['name'] . ' ' . $row['category'])) ?>">
                         <td><?= e((string) $row['name']) ?></td>
                         <td><?= e((string) $row['category']) ?></td>
                         <td><?= peso($row['price']) ?></td>
@@ -271,7 +305,8 @@ require __DIR__ . '/partials/header.php';
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="action" value="toggle_item">
                                 <input type="hidden" name="item_id" value="<?= $iid ?>">
-                                <button class="chip <?= $isAvail ? 'chip-ok' : 'chip-bad' ?>" type="submit" style="border:0;cursor:pointer" title="Click to switch">
+                                <button class="chip <?= $isAvail ? 'chip-ok' : 'chip-bad' ?>" type="submit"
+                                    style="border:0;cursor:pointer" title="Click to switch">
                                     <?= $isAvail ? 'Available' : 'Unavailable' ?>
                                 </button>
                             </form>
@@ -293,17 +328,21 @@ require __DIR__ . '/partials/header.php';
                                         </select>
                                     </label>
                                     <label class="form-label d-block">Item name
-                                        <input class="form-control" type="text" name="item_name" maxlength="60" value="<?= e((string) $row['name']) ?>" required>
+                                        <input class="form-control" type="text" name="item_name" maxlength="60"
+                                            value="<?= e((string) $row['name']) ?>" required>
                                     </label>
                                     <label class="form-label d-block">Price (₱)
-                                        <input class="form-control" type="number" name="price" step="0.01" min="0.01" value="<?= e(number_format((float) $row['price'], 2, '.', '')) ?>" required>
+                                        <input class="form-control" type="number" name="price" step="0.01" min="0.01"
+                                            value="<?= e(number_format((float) $row['price'], 2, '.', '')) ?>" required>
                                     </label>
                                     <label class="d-flex align-items-center gap-2 mb-1">
-                                        <input class="form-check-input mt-0" type="checkbox" name="is_made_to_order" value="1" <?= $isMtoRow ? 'checked' : '' ?>>
+                                        <input class="form-check-input mt-0" type="checkbox" name="is_made_to_order"
+                                            value="1" <?= $isMtoRow ? 'checked' : '' ?>>
                                         Made-to-Order item
                                     </label>
                                     <label class="d-flex align-items-center gap-2 mb-2">
-                                        <input class="form-check-input mt-0" type="checkbox" name="is_available" value="1" <?= $isAvail ? 'checked' : '' ?>>
+                                        <input class="form-check-input mt-0" type="checkbox" name="is_available" value="1"
+                                            <?= $isAvail ? 'checked' : '' ?>>
                                         Available on the POS
                                     </label>
                                     <button class="btn btn-primary btn-sm" type="submit">Save changes</button>
@@ -312,7 +351,8 @@ require __DIR__ . '/partials/header.php';
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete_item">
                                     <input type="hidden" name="item_id" value="<?= $iid ?>">
-                                    <button class="btn btn-light btn-sm" type="submit"><i class="fa-solid fa-trash me-1"></i>Remove item</button>
+                                    <button class="btn btn-light btn-sm" type="submit"><i
+                                            class="fa-solid fa-trash me-1"></i>Remove item</button>
                                 </form>
                             </details>
                         </td>
@@ -322,10 +362,67 @@ require __DIR__ . '/partials/header.php';
                     <tr>
                         <td colspan="6" class="text-muted">No menu items yet.</td>
                     </tr>
-                <?php endif; ?>
+                <?php endif; ?> <tr id="noMatch" hidden>
+                    <td colspan="6" class="text-muted">No menu items match your search.</td>
+                </tr>
             </tbody>
         </table>
     </div>
+    
+    <div class="card set-card my-4">
+        <h3>Database Backups</h3>
+        <p class="text-muted small mb-3">
+            Create, list, or restore on-demand PostgreSQL <code>.sql</code> backups.
+        </p>
+
+        <form method="post" class="mb-3">
+            <?= csrf_field() ?>
+            <button type="submit" name="action" value="backup_db" class="btn btn-primary btn-sm">Run Backup</button>
+        </form>
+
+        <?php if ($backupFiles): ?>
+            <table class="table table-sm mb-0">
+                <tbody>
+                        <?php foreach ($backupFiles as $path):
+                            $fname = basename($path); ?>
+                        <tr>
+                            <td><code><?= e($fname) ?></code></td>
+                            <td class="text-end">
+                                <form method="post" class="d-inline"
+                                    onsubmit="return confirm('Restore <?= e($fname) ?>? This overwrites current DB data.');">
+                                            <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="restore_db">
+                                    <input type="hidden" name="backup_file" value="<?= e($fname) ?>">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Restore</button>
+                                </form>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php else: ?>
+            <p class="text-muted small mb-0">No backup files found.</p>
+        <?php endif; ?>
+    </div>
 </div>
+
+<script>
+    (() => {
+        const box = document.getElementById('itemSearch');
+        if (!box) return;
+        const rows = document.querySelectorAll('.item-row');
+        const none = document.getElementById('noMatch');
+        box.addEventListener('input', () => {
+            const q = box.value.trim().toLowerCase();
+            let shown = 0;
+            rows.forEach((r) => {
+                const hit = r.dataset.search.includes(q);
+                r.hidden = !hit;
+                if (hit) shown++;
+            });
+            none.hidden = shown !== 0 || rows.length === 0;
+        });
+    })();
+</script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

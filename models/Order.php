@@ -62,7 +62,7 @@ final class Order
                 $stmt->execute([
                     ':user_id' => $userId,
                     ':order_id' => $this->orderId,
-                    ':reason' => (string) $reason,
+                    ':reason' => $reason,
                 ]);
                 $this->cancelReason = $reason;
             } else {
@@ -123,6 +123,19 @@ final class Order
             if (!$orderId) {
                 $orderId = (int) $this->pdo->query("SELECT currval(pg_get_serial_sequence('orders', 'order_id'))")->fetchColumn();
             }
+            if ($orderId > 0 && (!$orderNo || !$this->createdAt)) {
+                $metaStmt = $this->pdo->prepare('SELECT order_no, created_at FROM orders WHERE order_id = :order_id');
+                $metaStmt->execute([':order_id' => $orderId]);
+                $metaRow = $metaStmt->fetch(PDO::FETCH_ASSOC);
+                if ($metaRow !== false) {
+                    if (!$orderNo && isset($metaRow['order_no'])) {
+                        $orderNo = $metaRow['order_no'];
+                    }
+                    if (!$this->createdAt && isset($metaRow['created_at'])) {
+                        $this->createdAt = (string) $metaRow['created_at'];
+                    }
+                }
+            }
             if (!$ticketId && $orderId > 0) {
                 $ticketStmt = $this->pdo->prepare('SELECT ticket_id FROM tickets WHERE order_id = :order_id ORDER BY ticket_id DESC LIMIT 1');
                 $ticketStmt->execute([':order_id' => $orderId]);
@@ -153,7 +166,44 @@ final class Order
 
         return true;
     }
+    public static function find(PDO $pdo, int $orderId): ?self
+    {
+        if ($orderId <= 0) {
+            return null;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT order_id, cashier_id, order_no, created_at, status, total_amount, cancel_reason
+         FROM public.orders WHERE order_id = :order_id'
+        );
+        $stmt->execute([':order_id' => $orderId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
 
+        $order = new self($pdo, (int) $row['cashier_id']);
+        $order->orderId = (int) $row['order_id'];
+        $order->orderNo = (int) $row['order_no'];
+        $order->createdAt = (string) $row['created_at'];
+        $order->status = (string) $row['status'];
+        $order->totalAmount = (float) $row['total_amount'];
+        $order->cancelReason = $row['cancel_reason'] !== null ? (string) $row['cancel_reason'] : null;
+        return $order;
+    }
+
+    public function cancel(int $userId, ?string $reason = null): void
+    {
+        if ($this->orderId <= 0) {
+            throw new \RuntimeException('Order must be saved before cancelling.');
+        }
+        if (!in_array($this->status, ['pending', 'preparing'], true)) {
+            throw new \DomainException('Order can only be cancelled before it is ready.');
+        }
+
+        $cleanReason = $reason !== null && trim($reason) !== '' ? trim($reason) : null;
+        $this->setStatus('cancelled', $userId, $cleanReason);
+        $this->cancelReason = $cleanReason;
+    }
     public function getOrderId(): int
     {
         return $this->orderId;

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/AlterGedorah/Ord3rly.git"
-BRANCH="main"
+BRANCH="prototype"
 APP_DIR="$HOME/Ord3rly"
 HTDOCS_DIR="$PREFIX/share/apache2/default-site/htdocs"
 HTTPD_CONF="$PREFIX/etc/apache2/httpd.conf"
@@ -32,14 +32,18 @@ fi
 
 apachectl configtest
 
-echo "=== 3. Cloning Ord3rly ($BRANCH branch) ==="
-rm -rf "$APP_DIR"
-git clone -b "$BRANCH" --single-branch "$REPO_URL" "$APP_DIR"
+echo "=== 3. Syncing Ord3rly ($BRANCH branch) ==="
+if [ -d "$APP_DIR/.git" ]; then
+  git -C "$APP_DIR" fetch origin "$BRANCH"
+  git -C "$APP_DIR" checkout -B "$BRANCH" "origin/$BRANCH"
+else
+  git clone -b "$BRANCH" --single-branch "$REPO_URL" "$APP_DIR"
+fi
 ln -sfn "$APP_DIR" "$HTDOCS_DIR/Ord3rly"
 
-# Single password source: .env in $APP_DIR or ORD3RLY_DB_PASS env var
 [ -f "$APP_DIR/.env" ] && set -a && . "$APP_DIR/.env" && set +a
 DB_PASS="${ORD3RLY_DB_PASS:-3205}"
+DB_PASS_ESC="${DB_PASS//\'/\'\'}"
 
 echo "=== 4. Initializing PostgreSQL ==="
 mkdir -p "$PGDATA" "$PREFIX/var/log"
@@ -52,10 +56,9 @@ if ! pg_ctl -D "$PGDATA" status > /dev/null 2>&1; then
   sleep 2
 fi
 
-psql -v ON_ERROR_STOP=1 -d postgres -c "ALTER USER postgres WITH PASSWORD '$DB_PASS';"
+psql -v ON_ERROR_STOP=1 -d postgres -c "ALTER USER postgres WITH PASSWORD '$DB_PASS_ESC';"
 psql -v ON_ERROR_STOP=1 -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1 || createdb "$DB_NAME"
 
-# Import cleaned schema first, then migrations 01-05 in order
 SCHEMA_FILE=$(find "$APP_DIR" -maxdepth 2 -name "ord3rly_schema.sql" | head -n 1)
 if [ -n "$SCHEMA_FILE" ]; then
   echo "=== 5. Importing $SCHEMA_FILE and migrations into $DB_NAME ==="
